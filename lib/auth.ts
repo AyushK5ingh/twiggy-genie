@@ -1,10 +1,9 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { db, rateLimit } from './db';
+import { db, GROUP_ALLERGENS, rateLimit } from './db';
 import { DIETS, normalizeAllergens, type Diet } from './domain';
 import { AppError } from './errors';
-import { GROUP_ALLERGENS } from './group';
 import { resolveArea, resolveCity } from './places';
 
 export type User = {

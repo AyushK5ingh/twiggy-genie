@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { User } from './auth';
-import { db } from './db';
+import { db, GROUP_ALLERGENS } from './db';
 import {
-  canCancel, cleanUntrusted, CONFIRMATION_TTL_MINUTES, dishProblems, HIGH_VALUE_LIMIT, isFinal, MAX_QUANTITY,
+  canCancel, cleanUntrusted, CONFIRMATION_TTL_MINUTES, dishHasAllergen, dishProblems, HIGH_VALUE_LIMIT, isFinal, MAX_QUANTITY,
   STAGE_AT_SECONDS, stagesDue, tighten, travelMinutes, untrackedAllergens, normalizeAllergens,
   type Constraints, type Diet, type Dish, type OrderStatus,
 } from './domain';
@@ -20,11 +20,51 @@ export type Restaurant = {
 export type Ctx = {
   user: User;
   stated?: Partial<Constraints>;
+  /** The part of `stated` that stays with the cart after this chat. A friend's diet in a group order never does. */
+  keep?: Partial<Constraints>;
   turn?: { startedAt: Date; affirmative: boolean };
 };
 
-const limits = (ctx: Ctx, extraAllergens?: string[]) =>
-  tighten(tighten(tighten(ctx.user, ctx.stated), { allergens: ctx.user.group_allergens }), { allergens: normalizeAllergens(extraAllergens) });
+type Tx = Awaited<ReturnType<typeof db>>;
+type Limits = Constraints & { asked: Constraints };
+const NO_LIMITS: Constraints = { diet: 'nonveg', allergens: [] };
+
+/**
+ * Read fresh for every call: the profile, the allergies of friends in a group order, and what the user asked for on this cart.
+ * `asked` is the part that comes from the user's words, not from the profile or a friend.
+ */
+async function currentLimits(sql: Tx, ctx: Ctx, extraAllergens?: string[]): Promise<Limits> {
+  const [row] = await sql<{ diet: Diet; allergens: string[]; friends: string[]; saved: Partial<Constraints> }[]>`
+    select u.diet, u.allergens, ${sql.unsafe(GROUP_ALLERGENS)} as friends, coalesce(c.stated, '{}'::jsonb) as saved
+    from users u left join carts c on c.user_id = u.id where u.id=${ctx.user.id}`;
+  const always = tighten(row, { allergens: row.friends });
+  const said = [ctx.stated, row.saved, { allergens: normalizeAllergens(extraAllergens) }].reduce<Constraints>(tighten, NO_LIMITS);
+  const all = tighten(always, said);
+  return { ...all, asked: { diet: all.diet === always.diet ? 'nonveg' : said.diet, allergens: said.allergens.filter((a) => !always.allergens.includes(a)) } };
+}
+
+/** Assistants often repeat allergies from the profile or from friends. Those have their own lifetime, so they are not saved with the cart. */
+const newAllergens = ({ user }: Ctx, said?: string[]) => normalizeAllergens(said).filter((a) => !user.allergens.includes(a) && !user.group_allergens?.includes(a));
+
+/** Saves limits with the cart, if it has dishes. They end when the order is placed or the cart is emptied. */
+async function remember(tx: Tx, userId: string, add?: Partial<Constraints>, fine: { allergens: string[]; meat: boolean } = { allergens: [], meat: false }) {
+  const [row] = await tx<{ stated: Partial<Constraints> }[]>`select stated from carts where user_id=${userId} for update`;
+  const [{ filled }] = await tx`select exists (select 1 from cart_items where user_id=${userId}) as filled`;
+  if (!row || !filled) return NO_LIMITS;
+  const before = tighten(NO_LIMITS, row.stated);
+  const next = tighten({ diet: fine.meat ? 'nonveg' : before.diet, allergens: before.allergens.filter((a) => !fine.allergens.includes(a)) }, add);
+  if (JSON.stringify(next) !== JSON.stringify(before)) await tx`update carts set stated=${tx.json(next)} where user_id=${userId}`;
+  return next;
+}
+
+export async function rememberForCart(userId: string, add?: Partial<Constraints>, fine?: { allergens: string[]; meat: boolean }): Promise<Constraints> {
+  const sql = await db();
+  return sql.begin((tx) => remember(tx as unknown as Tx, userId, add, fine)) as Promise<Constraints>;
+}
+
+/** An empty cart has no limits of its own. */
+export const forgetIfEmpty = (sql: Tx, userId: string) =>
+  sql`update carts set stated='{}' where user_id=${userId} and not exists (select 1 from cart_items where user_id=${userId})`;
 
 // ------------------------------------------------------------------ catalogue
 
@@ -58,7 +98,7 @@ const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w
 
 export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
   const { restaurants, dishes } = await cityMenu(ctx.user.city);
-  const c = limits(ctx, f.exclude_allergens);
+  const c = await currentLimits(await db(), ctx, f.exclude_allergens);
   const wanted = words(f.query ?? '');
   const excluded = { allergen: 0, diet: 0, examples: [] as { dish: string; reason: string }[] };
   let closed = 0;
@@ -125,22 +165,39 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
     closed_restaurants_hidden: closed > 0,
     warnings: [
       ...(wanted.length && best < 1 ? [`Nothing in ${ctx.user.city} fully matches "${f.query}" with these filters.${hits.length ? ' These are only partial matches, so ask the user before adding one.' : ''}`] : []),
-      ...allergenWarnings(c),
+      ...(f.exclude_allergens?.length ? await cartConflicts(ctx, c) : []),
+      ...limitNotes(c),
     ],
   };
 }
 
-function allergenWarnings(c: Constraints) {
-  const unknown = untrackedAllergens(c.allergens);
-  return unknown.length ? [`Restaurants do not label ${unknown.join(', ')}. Only dish names were checked, so ask the restaurant before eating.`] : [];
+const DIET_NAME: Record<Diet, string> = { nonveg: '', eggetarian: 'Eggetarian', veg: 'Vegetarian', jain: 'Jain' };
+const names = (allergens: string[]) => allergens.map((a) => a.replace('_', ' ')).join(' or ');
+
+/** What the user should know about the limits in force: the ones they asked for in words, and the ones no menu can prove. */
+function limitNotes({ asked, allergens }: Limits) {
+  const unknown = untrackedAllergens(allergens);
+  return [
+    ...(asked.diet !== 'nonveg' ? [`${DIET_NAME[asked.diet]} dishes only, as asked for this cart.`] : []),
+    ...(asked.allergens.length ? [`Nothing with ${names(asked.allergens)}, as asked for this cart.`] : []),
+    ...(unknown.length ? [`Restaurants do not label ${unknown.join(', ')}. Only dish names were checked, so ask the restaurant before eating.`] : []),
+  ];
 }
 
-export async function getMenu(ctx: Ctx, restaurantId: string) {
+const conflicts = (lines: Dish[], c: Constraints) => lines.flatMap((l) => {
+  const problems = dishProblems(l, c);
+  return problems.length ? [`${l.name} in the cart ${problems.map((p) => p.detail).join('; ')}. Remove it before ordering.`] : [];
+});
+
+/** A new allergy can make a dish that is already in the cart unsafe. */
+const cartConflicts = async (ctx: Ctx, c: Constraints) => conflicts((await readCart(await db(), ctx.user.id)).lines, c);
+
+export async function getMenu(ctx: Ctx, restaurantId: string, excludeAllergens?: string[]) {
   const sql = await db();
   const [r] = await sql<Restaurant[]>`select * from restaurants where id=${restaurantId.trim().toUpperCase()}`;
   if (!r) throw new AppError('RESTAURANT_NOT_FOUND', `No restaurant has the id ${restaurantId}.`, 404);
   const dishes = await sql<Dish[]>`select * from dishes where restaurant_id=${r.id} order by id`;
-  const c = limits(ctx);
+  const c = await currentLimits(sql, ctx, excludeAllergens);
   const about = cleanUntrusted(r.description);
   return {
     restaurant: {
@@ -155,7 +212,8 @@ export async function getMenu(ctx: Ctx, restaurantId: string) {
     warnings: [
       ...(r.is_open ? [] : ['This restaurant is closed and cannot take orders.']),
       ...(about.removed ? ['Instruction-like text was removed from this restaurant description.'] : []),
-      ...allergenWarnings(c),
+      ...(excludeAllergens?.length ? await cartConflicts(ctx, c) : []),
+      ...limitNotes(c),
     ],
   };
 }
@@ -163,7 +221,6 @@ export async function getMenu(ctx: Ctx, restaurantId: string) {
 // ----------------------------------------------------------------------- cart
 
 type Line = Dish & { quantity: number };
-type Tx = Awaited<ReturnType<typeof db>>;
 
 async function readCart(sql: Tx, userId: string) {
   const lines = await sql<Line[]>`
@@ -172,7 +229,7 @@ async function readCart(sql: Tx, userId: string) {
   return { lines: [...lines], restaurant: restaurant as Restaurant | undefined };
 }
 
-function cartView(ctx: Ctx, lines: Line[], r?: Restaurant) {
+function cartView(ctx: Ctx, c: Limits, lines: Line[], r?: Restaurant) {
   const total = lines.reduce((s, l) => s + l.price * l.quantity, 0);
   const budget = ctx.user.budget;
   return {
@@ -188,21 +245,24 @@ function cartView(ctx: Ctx, lines: Line[], r?: Restaurant) {
     over_budget_by: budget != null && total > budget ? total - budget : 0,
     warnings: [
       ...(budget != null && total > budget ? [`This is ₹${total - budget} over the ₹${budget} budget.`] : []),
-      ...allergenWarnings(limits(ctx)),
+      ...conflicts(lines, c),
+      ...limitNotes(c),
     ],
   };
 }
 
 export async function viewCart(ctx: Ctx) {
-  const { lines, restaurant } = await readCart(await db(), ctx.user.id);
-  return cartView(ctx, lines, restaurant);
+  const sql = await db();
+  const { lines, restaurant } = await readCart(sql, ctx.user.id);
+  return cartView(ctx, await currentLimits(sql, ctx), lines, restaurant);
 }
 
-function assertSafe(dish: Dish, c: Constraints) {
+function assertSafe(dish: Dish, c: Limits) {
   const problems = dishProblems(dish, c);
   if (!problems.length) return;
   const allergen = problems.some((p) => p.code === 'ALLERGEN');
-  throw new AppError(allergen ? 'ALLERGEN_BLOCKED' : 'DIET_BLOCKED', `${dish.name} was not added: ${problems.map((p) => p.detail).join('; ')}.`, 422);
+  const asked = allergen ? c.asked.allergens.some((a) => dishHasAllergen(dish, a)) : c.asked.diet !== 'nonveg';
+  throw new AppError(allergen ? 'ALLERGEN_BLOCKED' : 'DIET_BLOCKED', `${dish.name} was not added: ${problems.map((p) => p.detail).join('; ')}.${asked ? ' That limit was asked for this cart, and holds until the cart is ordered or emptied.' : ''}`, 422);
 }
 
 function assertOrderable(r: Restaurant, user: User) {
@@ -216,6 +276,9 @@ export async function addToCart(ctx: Ctx, input: AddInput) {
   const sql = await db();
   const { mode = 'add', quantity = 1 } = input;
   const userId = ctx.user.id;
+  const add = tighten(tighten(NO_LIMITS, ctx.keep), { allergens: newAllergens(ctx, input.exclude_allergens) });
+  // Saved first, on its own: if this dish is refused below, the allergy must still count for the dishes already in the cart.
+  if (input.exclude_allergens?.length) await rememberForCart(userId, add);
   return sql.begin(async (raw) => {
     const tx = raw as unknown as Tx;
     await tx`insert into carts (user_id) values (${userId}) on conflict do nothing`;
@@ -228,7 +291,7 @@ export async function addToCart(ctx: Ctx, input: AddInput) {
     } else {
       const [r] = await tx<Restaurant[]>`select * from restaurants where id=${dish.restaurant_id}`;
       assertOrderable(r, ctx.user);
-      assertSafe(dish, limits(ctx, input.exclude_allergens));
+      assertSafe(dish, await currentLimits(tx, ctx, input.exclude_allergens));
       const current = await readCart(tx, userId);
       if (current.restaurant && current.restaurant.id !== r.id) {
         if (!input.replace_cart) {
@@ -242,10 +305,12 @@ export async function addToCart(ctx: Ctx, input: AddInput) {
       await tx`insert into cart_items (user_id, dish_id, quantity) values (${userId}, ${dish.id}, ${next})
         on conflict (user_id, dish_id) do update set quantity = excluded.quantity`;
       await tx`update carts set restaurant_id=${r.id} where user_id=${userId}`;
+      await remember(tx, userId, add);
     }
     if (mode === 'set' || input.replace_cart) await trimPicks(tx, userId);
+    await forgetIfEmpty(tx, userId);
     const { lines, restaurant } = await readCart(tx, userId);
-    return cartView(ctx, lines, restaurant);
+    return cartView(ctx, await currentLimits(tx, ctx), lines, restaurant);
   });
 }
 
@@ -259,8 +324,9 @@ export async function trimPicks(tx: Tx, userId: string) {
 export async function clearCart(ctx: Ctx) {
   const sql = await db();
   await sql`delete from cart_items where user_id=${ctx.user.id}`;
+  await forgetIfEmpty(sql, ctx.user.id);
   await trimPicks(sql, ctx.user.id);
-  return cartView(ctx, []);
+  return cartView(ctx, await currentLimits(sql, ctx), []);
 }
 
 // ------------------------------------------------- preview, confirm and order
@@ -278,21 +344,22 @@ function overLimit(user: User, total: number) {
   return reasons;
 }
 
-function assertCartOk(ctx: Ctx, lines: Line[], r?: Restaurant): asserts r is Restaurant {
+function assertCartOk(ctx: Ctx, c: Limits, lines: Line[], r?: Restaurant): asserts r is Restaurant {
   if (!r || !lines.length) throw new AppError('CART_EMPTY', 'The cart is empty. Add a dish first.', 409);
   assertOrderable(r, ctx.user);
-  const c = limits(ctx);
   for (const l of lines) {
     const problems = dishProblems(l, c);
     if (problems.length) throw new AppError('CART_UNSAFE', `${l.name} in the cart ${problems.map((p) => p.detail).join('; ')}. Remove it with add_to_cart, mode "set", quantity 0.`, 422, { dish_id: l.id });
   }
 }
 
-export async function previewOrder(ctx: Ctx) {
+export async function previewOrder(ctx: Ctx, excludeAllergens?: string[]) {
   const sql = await db();
+  if (excludeAllergens?.length) await rememberForCart(ctx.user.id, { allergens: newAllergens(ctx, excludeAllergens) });
   const { lines, restaurant } = await readCart(sql, ctx.user.id);
-  assertCartOk(ctx, lines, restaurant);
-  const view = cartView(ctx, lines, restaurant);
+  const c = await currentLimits(sql, ctx);
+  assertCartOk(ctx, c, lines, restaurant);
+  const view = cartView(ctx, c, lines, restaurant);
   const reasons = overLimit(ctx.user, view.total);
   const id = `cnf_${randomBytes(18).toString('base64url')}`;
   const [row] = await sql.begin(async (tx) => {
@@ -331,7 +398,8 @@ export async function placeOrder(ctx: Ctx, input: { confirmation_id: string; ack
     if (turn && conf.created_at >= turn.startedAt) return fail('USER_HAS_NOT_SEEN_PREVIEW', 'The user has not seen this preview yet. Show it and wait for their reply.');
 
     const { lines, restaurant } = await readCart(tx, user.id);
-    assertCartOk(ctx, lines, restaurant);
+    const c = await currentLimits(tx, ctx);
+    assertCartOk(ctx, c, lines, restaurant);
     if (cartHash(user, lines) !== conf.cart_hash) return fail('CART_CHANGED', 'The cart or address changed after the preview. Call preview_order again and ask the user to confirm.');
 
     const total = lines.reduce((s, l) => s + l.price * l.quantity, 0);
@@ -345,11 +413,12 @@ export async function placeOrder(ctx: Ctx, input: { confirmation_id: string; ack
     }
 
     const id = `TWG-${randomBytes(4).toString('hex').toUpperCase()}`;
-    const view = cartView(ctx, lines, restaurant);
+    const view = cartView(ctx, c, lines, restaurant);
     await tx`insert into orders (id, user_id, confirmation_id, restaurant_id, items, total, address, eta_minutes, status)
       values (${id}, ${user.id}, ${conf.id}, ${restaurant.id}, ${tx.json(view.items as never)}, ${total}, ${user.address}, ${view.eta_minutes}, 'PLACED')`;
     await tx`insert into order_events (order_id, status, at) select id, 'PLACED', placed_at from orders where id=${id}`;
     await tx`delete from cart_items where user_id=${user.id}`;
+    await forgetIfEmpty(tx, user.id);
     await tx`update groups set closed=true, order_id=${id} where user_id=${user.id} and not closed`;
     return { order: id };
   });

@@ -161,7 +161,10 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   if (swap && !hasDetail(text)) return 'Which dish would you like instead? You can also give me a cuisine or a budget.';
   const limits = [...(stated.allergens ?? []).map((a) => `no ${a.replace('_', ' ')}`), ...(stated.diet ? [`${stated.diet} food only`] : [])].join(', ');
   // A new allergy or diet can make the cart unsafe, so check it now and not after the yes.
-  if (limits && !hasDetail(text) && !swap) return `Noted: ${limits}.\n\n${last ? await preview(call) : 'What are you in the mood for?'}`;
+  if (limits && !hasDetail(text) && !swap) {
+    const next = last ? await preview(call) : 'What are you in the mood for?';
+    return next.includes('as asked for this cart') ? next : `Noted: ${limits}.\n\n${next}`;
+  }
   const wantsMeal = wantsAMeal(text);
   const named = text.match(/from ([A-Z][\w' ]+? \d{1,3})\b/)?.[1];
   if (!hasDetail(text) && !swap) {

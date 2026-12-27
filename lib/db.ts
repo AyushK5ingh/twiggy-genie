@@ -82,11 +82,19 @@ create table if not exists group_picks (
   primary key (member_id, dish_id));
 `;
 
+const CART_LIMITS = `alter table carts add column if not exists stated jsonb not null default '{}'`;
+
 async function migrateAndSeed(sql: Sql) {
   await seed(sql);
-  const [{ ok }] = await sql`select to_regclass('public.group_picks') is not null as ok`;
-  if (!ok) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(727001)`; await tx.unsafe(GROUP_TABLES); });
+  const [{ groups, limits }] = await sql`select to_regclass('public.group_picks') is not null as groups,
+    exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'carts' and column_name = 'stated') as limits`;
+  if (groups && limits) return;
+  await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(727001)`; await tx.unsafe(GROUP_TABLES); await tx.unsafe(CART_LIMITS); });
 }
+
+/** The allergies of every friend in the host's open group, without names. Used wherever a user is loaded. */
+export const GROUP_ALLERGENS = `coalesce((select jsonb_agg(distinct a) from groups g join group_members m on m.code = g.code, jsonb_array_elements_text(m.allergens) a
+  where g.user_id = u.id and not g.closed), '[]'::jsonb)`;
 
 async function seed(sql: Sql) {
   const [{ ok }] = await sql`select to_regclass('public.rate_limits') is not null as ok`;

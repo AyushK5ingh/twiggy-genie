@@ -8,10 +8,11 @@ Work here stays on the `next` branch. The submitted version is `main`, and nothi
   Verified: 45 tests, 46 of 46 basic evals, both browser walkthroughs. Not verified: with a real AI model, because this machine has no model keys.
 - [x] **Catch allergies and diets however people say them.** The code that reads limits from chat now covers lists, spelling mistakes, Hinglish and descriptions of a reaction ("his face swells up if he eats prawns"), and ignores "not allergic to". In basic mode an unsafe dish leaves the cart as soon as the allergy is mentioned.
   Verified: 51 tests, 46 of 46 basic evals, both browser walkthroughs. Fair score: on 90 phrases written by agents that had not seen the code, 73 were read exactly right, against 39 for the submitted version, and 11 missed an allergen, against 41. A few of those misses were fixed afterwards, so the score on new phrases is not known. Not verified: with a real AI model.
+- [x] **Keep a stated allergy with the cart.** It now survives "New chat", a page refresh, and ordering through Claude or Cursor. The cart shows "Nothing with dairy, as asked for this cart." It ends when the order is placed, the cart is emptied, or the user says it is fine. A friend's diet and allergies are never saved this way.
+  Verified: 53 tests, 46 of 46 basic evals, both browser walkthroughs, and a database made by the submitted version upgraded with its cart intact. Not verified: with a real AI model, or in the real Claude and Cursor apps (tested with an MCP client).
 
 ## Open, best first
 
-- [ ] **Keep a stated allergy with the cart, for Claude and Cursor and after 'New chat'** (security, value 5 of 5, effort 3 of 5)
 - [ ] **Group order race: a friend's allergy can arrive too late, and a friend's dish can land in the next cart** (bug, value 4 of 5, effort 2 of 5)
 - [ ] **Fix follow-up edits in basic mode, including the app's own 'Something else' button** (bug, value 5 of 5, effort 3 of 5)
 - [ ] **Four small web bugs: hidden share link, over-budget first idea, lost + taps, vague errors** (bug, value 4 of 5, effort 2 of 5)

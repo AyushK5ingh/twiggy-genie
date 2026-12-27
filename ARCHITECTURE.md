@@ -24,7 +24,7 @@ A language model can be talked into things. So nothing that matters depends on t
 |---|---|
 | Never an allergen | `add_to_cart` checks the dish's tags, and also its name in case a tag is missing. Checked again at preview and at order time. |
 | Never outside the diet | Same checks. A request can make limits stricter but never looser. |
-| "No peanuts" said in chat | Read from the user's own words by code (`statedConstraints`) and enforced for that chat. |
+| "No peanuts" said in chat | Read from the user's own words by code (`statedConstraints`) and enforced for that chat. It is also saved with the cart, so a new chat or another assistant cannot forget it. It ends when the order is placed, the cart is emptied, or the user says it is fine. |
 | Never order without a yes | `place_order` needs a confirmation id from `preview_order`. |
 | Ask again above ₹2,000 or over budget | The first `place_order` is refused and recorded. Only a later call can succeed. |
 | A friend's allergy counts too | In a group order, friends' allergies are loaded with the host's profile, so every check above applies them. |
@@ -94,6 +94,7 @@ erDiagram
 - **The model asked when it should have acted.** With real models, 3 of 31 evals failed because Groq answered "jain food, gluten free" with "What would you like to order?". The instructions now say that any one detail is enough, with that request as an example. Code also checks: if the request has something to search for and the model asks anyway, it is told once to search.
 - **A model prepared an order but did not show it.** The smallest Groq model called `preview_order` and then replied "What would you like to order?". A "yes" to that would have confirmed an order the user never saw. Code now adds the order to the reply whenever the model leaves out the total.
 - **Allergies said in other words were missed.** "No peanuts" worked, but "I'm lactose intolerant" did not, and a dairy dish could still be ordered. `statedConstraints` now reads lists, spelling mistakes, Hinglish and descriptions of a reaction. On 90 phrases written by agents that had not seen the code, it read 73 exactly right, up from 39, and missed an allergen in 11, down from 41. Rules will never catch every wording, so an allergy saved in the profile is still the safest.
+- **An allergy was forgotten between chats.** Someone could say "I'm allergic to dairy", start a new chat with the same cart, and order the dairy dish. The same happened through MCP, where `exclude_allergens` covered only the dish being added. Stated limits are now saved with the cart, and `preview_order` and `place_order` read them fresh from the database.
 - **A model swapped the dish without asking.** Delhi has no biryani, so a request for chicken biryani got Butter Chicken. The model was told to ask first and did not. Code now checks the dish the user named, and if nobody sells it, `add_to_cart` is refused until the user has agreed to something else.
 - **Free providers disagree on details.** Some refuse a model's own reasoning when it is sent back, or tools without parameters. Genie now sends the plainest form to all of them.
 

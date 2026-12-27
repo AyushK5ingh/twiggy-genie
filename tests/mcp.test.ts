@@ -222,6 +222,37 @@ describe('Genie without a model', () => {
     expect((await call('track_order')).error.code).toBe('NO_ORDERS');
   });
 
+  it('keeps an allergy with the cart when another assistant orders', async () => {
+    const { call } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 5000 });
+    const [r] = (await call('search_restaurants', { query: 'dal makhani', limit: 1 })).restaurants;
+    const dal = r.matching_dishes[0];
+    await call('add_to_cart', { dish_id: dal.dish_id });
+    const menu = await call('get_menu', { restaurant_id: r.restaurant_id, exclude_allergens: ['milk'] });
+    expect(menu.applied_limits.allergens).toEqual(['dairy']);
+    expect(menu.dishes.every((d: Json) => !(d.safe_for_you && d.allergens.includes('dairy')))).toBe(true);
+    expect(menu.warnings.join()).toMatch(/Dal Makhani.* in the cart contains dairy/);
+    // Even when the new dish itself is refused, the allergy counts for what is already in the cart.
+    const other = menu.dishes.find((d: Json) => d.allergens.includes('dairy') && d.dish_id !== dal.dish_id);
+    expect((await call('add_to_cart', { dish_id: other.dish_id, exclude_allergens: ['dairy'] })).error.code).toBe('ALLERGEN_BLOCKED');
+    expect((await call('preview_order')).error).toMatchObject({ code: 'CART_UNSAFE', dish_id: dal.dish_id });
+    // Emptying the cart ends the limit.
+    await call('add_to_cart', { dish_id: dal.dish_id, quantity: 0, mode: 'set' });
+    expect((await call('add_to_cart', { dish_id: dal.dish_id })).items).toHaveLength(1);
+    // So does placing the order.
+    expect((await call('preview_order', { exclude_allergens: ['peanut'] })).warnings).toContain('Nothing with peanut, as asked for this cart.');
+    await call('place_order', { confirmation_id: (await call('preview_order')).confirmation_id });
+    expect((await call('get_menu', { restaurant_id: r.restaurant_id })).applied_limits.allergens).toEqual([]);
+  });
+
+  it('keeps an allergy with the cart when the user starts a new chat', async () => {
+    const { call, token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 5000 });
+    await say(t, [msg('user', 'jeera rice'), msg('assistant', 'Shall I place it?'), msg('user', "I'm lactose intolerant, jeera rice")]);
+    expect((await say(t, [msg('user', 'swap it for paneer butter masala')])).text).not.toMatch(/Shall I place it/);
+    expect((await call('view_cart')).items.map((i: Json) => i.name).join()).toMatch(/Jeera/);
+    const lifted = await say(t, [msg('user', 'dairy is fine now, get me paneer butter masala')]);
+    expect(lifted.text).toMatch(/Paneer[\s\S]*Shall I place it/);
+  });
+
   it('remembers an allergy from the start of a long chat', async () => {
     const { token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
     const chat = [msg('user', 'I am allergic to peanuts')];
@@ -310,6 +341,10 @@ describe('group orders', () => {
     expect((await change(host.code, veg.cookie, mine)).error).toEqual({ code: 'NOT_FOR_GROUP', message: 'That dish does not suit everyone in this order.' });
     expect((await change(host.code, veg.cookie, mine, -1)).error.code).toBe('NOT_YOURS');
     expect((await change(host.code, '', mine)).error.code).toBe('NOT_IN_GROUP');
+    // The friend's diet covers what the friend adds. It must not become a limit on the host's cart.
+    await change(host.code, veg.cookie, veg.view.menu[0].dish_id);
+    expect((await host.call('view_cart')).warnings).toEqual([]);
+    expect((await host.call('add_to_cart', { dish_id: mine })).error).toBeUndefined();
     expect((await join('nope', { name: 'X' })).status).toBe(404);
   });
 

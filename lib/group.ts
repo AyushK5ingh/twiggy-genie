@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { User } from './auth';
-import { addToCart, getMenu, listOrders, trimPicks, viewCart } from './commerce';
-import { db } from './db';
+import { addToCart, forgetIfEmpty, getMenu, listOrders, trimPicks, viewCart } from './commerce';
+import { db, GROUP_ALLERGENS } from './db';
 import { DIETS, normalizeAllergens, type Diet } from './domain';
 import { AppError } from './errors';
 
@@ -50,6 +50,7 @@ type Tx = Awaited<ReturnType<typeof db>>;
 async function take(tx: Tx, userId: string, dishId: string, quantity: number) {
   await tx`delete from cart_items where user_id=${userId} and dish_id=${dishId} and quantity <= ${quantity}`;
   await tx`update cart_items set quantity = quantity - ${quantity} where user_id=${userId} and dish_id=${dishId}`;
+  await forgetIfEmpty(tx, userId);
 }
 
 async function picks(code: string, cart: Awaited<ReturnType<typeof viewCart>>) {
@@ -81,10 +82,6 @@ async function load(code: string, token: string | null) {
   const [me] = token ? await sql<Member[]>`select id, name, diet from group_members where code=${code} and token_hash=${sha256(token)}` : [];
   return { g, host, me: me as Member | undefined };
 }
-
-/** The allergies of every friend in the host's open group, without names. Used wherever a user is loaded. */
-export const GROUP_ALLERGENS = `coalesce((select jsonb_agg(distinct a) from groups g join group_members m on m.code = g.code, jsonb_array_elements_text(m.allergens) a
-  where g.user_id = u.id and not g.closed), '[]'::jsonb)`;
 
 const firstName = (host: User) => (host.name === 'Guest' ? 'Your friend' : host.name.split(' ')[0]);
 

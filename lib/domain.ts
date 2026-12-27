@@ -148,7 +148,7 @@ const BEFORE_HARM = new RegExp(`(${ANY_FOOD}(?:\\s*(?:[&/]|\\band\\b|\\bor\\b|\\
 const EARLIER_ITEM = new RegExp(`(?:^|[.,;:!?]|\\b(?:have|has|had|got|an?|with|my|is|and|severe|serious|bad|mild|to))\\s*(${ANY_FOOD})\\s*,\\s*$`);
 /** "Ghee is fine" must not bring back all dairy, so a limit is lifted only by the allergen's own name or by the word that set it. */
 const OWN_NAMES = ['peanut', 'groundnut', 'mungfali', 'moongfali', 'nut', 'tree nut', 'dairy', 'gluten', 'soy', 'soya', 'egg', 'anda', 'shellfish', 'seafood', 'fish', 'sesame', 'mustard'];
-const IS_FINE = new RegExp(`(?<!\\b(?:if|whether|unless|when|till|until) )(${FOOD})(?:\\s+(?:is|are)\\s+(?:\\w+ly\\s+|all\\s+)?(?:fine|ok|okay|allowed)\\b(?!\\s*(?:\\?|for (?:me|him|her)\\b(?! now)))|\\s+(?:(?:theek|thik|ok) hai|chale(?:ga|gi)|chalta hai)\\b(?!\\s*\\?))`, 'g');
+const IS_FINE = new RegExp(`(?<!\\b(?:if|whether|unless|when|till|until) )(${ANY_FOOD})(?:\\s+(?:is|are)\\s+(?:\\w+ly\\s+|all\\s+)?(?:fine|ok|okay|allowed)\\b(?!\\s*(?:\\?|for (?:me|him|her)\\b(?! now)))|\\s+(?:(?:theek|thik|ok) hai|chale(?:ga|gi)|chalta hai)\\b(?!\\s*\\?))`, 'g');
 
 /** Signs of a reaction, for people who never say "allergy": "her face swells up if she eats prawns". */
 const REACTION = new RegExp(`\\b(?:allerg\\w*|intoleran\\w*|anaphyla\\w*|epi-?pens?|hives|rash(?:es)?|itch\\w*|swell\\w*|swollen|sooj\\w*|vomit\\w*|(?<!sore )throat|gala|(?:break|broke)s? out|reactions?|reacts?|cramps?|bloat\\w*|nause\\w*|pet (?:me |mein )?(?:kharab|dard)|khujli|saans|(?:can'?t|cannot|stop) breath\\w*|chok(?:e|es|ing)|(?:land|put|end)\\w* (?:\\w+ ){0,3}in (?:the )?(?:hospital|er\\b)|khate hi|(?:sick|unwell|ill) (?:if|when\\w*|after))\\b`);
@@ -238,13 +238,19 @@ const NEVER_MEAT = new RegExp(`${ALLERGIC_TO}\\s*${FILLER}\\b${ANY_MEAT}\\b`);
 const NO_MEAT = new RegExp(`${AVOIDING}\\s*${FILLER}\\b${ANY_MEAT}\\b|\\b${ANY_MEAT}\\s+(?:nahi|mat)\\b|\\b${MEAT}(?:(?:\\s*,\\s*|\\s+)(?:(?:and|or|aur|ya)\\s+)?${MEAT})+\\s+(?:kuch\\s+|bilkul\\s+)?(?:nahi|mat)\\b`);
 const NOT_THAT_MEAT = new RegExp(`(?:${ALLERGIC_TO}|${AVOIDING})\\s*${FILLER}\\b${MEAT}\\b(?:${JOIN}${FILLER}\\b${MEAT}\\b)*|\\b${MEAT}(?:(?:\\s*,\\s*|\\s+)(?:(?:and|or|aur|ya)\\s+)?${MEAT})*\\s+(?:kuch\\s+|bilkul\\s+)?(?:nahi|mat)\\b`, 'g');
 const ASKS_MEAT = new RegExp(`\\b${MEAT}\\b`);
-const EATS_MEAT = new RegExp(`\\bi(?:'m| am) not (?:a )?(?:veg|vegetarian|vegan|jain)\\b|\\bi (?:do |also )*eat ${MEAT}\\b|\\b${ANY_MEAT} (?:is|are) (?:fine|ok|okay|allowed)\\b`);
+const EATS_MEAT = new RegExp(`\\bi(?:'m| am) not (?:a )?(?:veg|vegetarian|vegan|jain)\\b|\\bi (?:do |also )*eat ${MEAT}\\b|\\b${MEAT} (?:is|are) (?:fine|ok|okay|allowed)\\b`);
 
 /**
  * Reads allergies and diet out of the user's own words ("no peanuts, I am vegetarian"),
  * so they are enforced by the tools even when the profile does not list them.
  */
 export function statedConstraints(userMessages: string[]): Partial<Constraints> {
+  const { diet, allergens } = readChat(userMessages);
+  return { diet, allergens };
+}
+
+/** The same, plus what should stay with the cart after this chat, and what the latest message says is fine again. */
+export function readChat(userMessages: string[]) {
   const allergens = new Map<string, Set<string>>(); // each with the words that set it
   // "I am vegetarian" holds for the whole chat. "Something vegetarian" ends when the user names a meat dish.
   let own: Diet | undefined;
@@ -252,6 +258,8 @@ export function statedConstraints(userMessages: string[]): Partial<Constraints> 
   let noMeat: 'own' | 'forNow' | undefined;
   let eggs = false;
   let eatsEggs = false;
+  let lifted: string[] = [];
+  let eatsMeat = false;
   const stricter = (a: Diet | undefined, b: Diet | undefined) => (!a ? b : !b ? a : DIETS.indexOf(a) > DIETS.indexOf(b) ? a : b);
   const dietOf = (word: string): Diet => (word.startsWith('jain') ? 'jain' : word.startsWith('egg') ? 'eggetarian' : 'veg');
 
@@ -259,14 +267,16 @@ export function statedConstraints(userMessages: string[]): Partial<Constraints> 
     const { limits, fine, rest } = readLimits(message);
     const all = tidy(message);
     for (const { allergen, word } of limits) allergens.set(allergen, (allergens.get(allergen) ?? new Set()).add(word));
+    lifted = [];
     for (const word of fine) for (const a of normalizeAllergen(word)) {
       const said = allergens.get(a);
-      if (OWN_NAMES.includes(word) || (said?.size === 1 && said.has(word))) allergens.delete(a);
+      if (OWN_NAMES.includes(word) || a === word || (said?.size === 1 && said.has(word))) { allergens.delete(a); lifted.push(a); }
     }
 
     if (EATS_EGGS.test(all)) eatsEggs = true;
     if (eatsEggs || /\beggs?\b|\banda\b/.test(rest)) eggs = true;
-    if (EATS_MEAT.test(rest)) { own = undefined; forNow = undefined; noMeat = undefined; }
+    eatsMeat = EATS_MEAT.test(all);
+    if (eatsMeat) { own = undefined; forNow = undefined; noMeat = undefined; }
     if (ASKS_MEAT.test(rest) && ASKS_MEAT.test(all.replace(NOT_THAT_MEAT, ' '))) { forNow = undefined; if (noMeat === 'forNow') noMeat = undefined; }
     else {
       const they = rest.match(THEY_ARE)?.[1];
@@ -283,7 +293,12 @@ export function statedConstraints(userMessages: string[]): Partial<Constraints> 
   if (own === 'veg' && eatsEggs && !allergens.has('egg')) own = 'eggetarian';
   // Egg is not meat, so someone who says "no meat" and asks for an egg dish may have it.
   const meatless: Diet | undefined = noMeat && (eggs && !allergens.has('egg') ? 'eggetarian' : 'veg');
-  return { diet: stricter(stricter(own, forNow), meatless), allergens: [...allergens.keys()] };
+  const list = [...allergens.keys()];
+  return {
+    diet: stricter(stricter(own, forNow), meatless), allergens: list,
+    keep: { diet: noMeat === 'own' ? stricter(own, meatless) : own, allergens: list },
+    fine: { allergens: lifted, meat: eatsMeat },
+  };
 }
 
 const YES = /(?:^|\s)(?:yes|yep|yeah|yup|y|ya|haan?|haa|ok|okay|sure|confirm|confirmed|proceed|place|perfect|great|done|theek|thik|bilkul|absolutely|definitely|go ahead|do it|order it|sounds good|looks good|kar do|kardo|👍)(?=\s|$)/;
