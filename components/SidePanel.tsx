@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { portions, split } from '@/lib/split';
 import { api, rupees, type Cart, type Group, type Order } from './api';
 import { Mark, Route } from './Route';
 
@@ -24,7 +25,6 @@ export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) 
 export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, orders, onOrder, group, onGroup }: {
   open: boolean; covers: boolean; onClose: () => void; onCheckout: () => void; cart: Cart | null; setCart: (c: Cart) => void; orders: Order[]; onOrder: (o: Order) => void; group: Group | null; onGroup: (open: boolean) => Promise<void>;
 }) {
-  const by = (dish: string) => group?.items.find((i) => i.dish_id === dish)?.added_by.map((a) => a.name).join(', ');
   const [error, setError] = useState('');
   // Quick taps show at once and are saved together, one request at a time, so none is lost while the server answers.
   const [wanted, setWanted] = useState<Record<string, number>>({});
@@ -59,7 +59,9 @@ export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, or
     clearTimeout(timer.current);
     timer.current = window.setTimeout(save, 250);
   };
-  const items = (cart?.items ?? []).map((i) => { const quantity = wanted[i.dish_id] ?? i.quantity; return { ...i, quantity, line_total: i.unit_price * quantity }; }).filter((i) => i.quantity > 0);
+  // Names and shares follow the quantities shown here, so they match the total while a tap is still being saved.
+  const items = (cart?.items ?? []).map((i) => { const quantity = wanted[i.dish_id] ?? i.quantity; return { ...i, quantity, line_total: i.unit_price * quantity, added_by: group?.items.find((g) => g.dish_id === i.dish_id)?.added_by ?? [] }; }).filter((i) => i.quantity > 0);
+  const by = (i: (typeof items)[number]) => portions(i, '').filter((p) => p.id).map((p) => p.name).join(', ');
   return (
     <aside id="side" className={open ? 'side open' : 'side'} aria-label="Cart and orders" {...(covers && { role: 'dialog', 'aria-modal': true })}>
       <button ref={back} className="quiet close" onClick={onClose}>Back to chat</button>
@@ -71,7 +73,7 @@ export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, or
             {items.map((i) => (
               <li key={i.dish_id}>
                 <Mark type={i.veg_type} />
-                <span className="name">{i.name}<small>{rupees(i.line_total)}{by(i.dish_id) && ` · ${by(i.dish_id)}`}</small></span>
+                <span className="name">{i.name}<small>{rupees(i.line_total)}{by(i) && ` · ${by(i)}`}</small></span>
                 <span className="stepper">
                   <button onClick={() => change(i.dish_id, i.quantity - 1)} aria-label={`One less ${i.name}`}>−</button>
                   <span aria-live="polite">{i.quantity}</span>
@@ -84,7 +86,7 @@ export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, or
           {cart.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
           <button className="primary" onClick={checkOut}>Check out</button>
           <p className="hint">Genie shows you the final order and waits for your yes.</p>
-          <Friends group={group} onGroup={onGroup} />
+          <Friends group={group && { ...group, items }} onGroup={onGroup} />
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -107,6 +109,7 @@ export function Friends({ group, onGroup }: { group: Group | null; onGroup: (ope
   return (
     <section className="friends">
       <b>{group.friends.length ? `With ${group.friends.join(', ')}` : 'Waiting for friends to join'}</b>
+      {group.friends.length > 0 && <p>{split(group.items, 'You').map((s) => `${s.name} ${rupees(s.amount)}`).join(', ')}</p>}
       <p className="hint">They add dishes from this restaurant. Everyone’s allergies apply to the whole order.</p>
       <div className="ideas"><button className="yes" onClick={share}>Share the link</button><button onClick={() => onGroup(false).catch((e) => setNote(e.message))}>{group.friends.length ? 'Order without friends' : 'Stop'}</button></div>
       {note && <p className="hint" role="status">{note}</p>}

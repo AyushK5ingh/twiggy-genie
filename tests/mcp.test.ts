@@ -6,9 +6,11 @@ import { POST as chatRoute } from '../app/api/chat/route';
 import { POST as evalToken } from '../app/api/eval/token/route';
 import { PUT as putMe } from '../app/api/me/route';
 import { DELETE as groupClose, POST as groupOpen } from '../app/api/group/route';
+import { GET as groupView } from '../app/api/group/[code]/route';
 import { POST as groupJoin } from '../app/api/group/[code]/join/route';
 import { POST as groupItems } from '../app/api/group/[code]/items/route';
 import { db } from '../lib/db';
+import { split } from '../lib/split';
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://twiggy@localhost:5432/twiggy_test';
 for (const k of ['GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'LLM_API_KEY']) delete process.env[k];
@@ -368,6 +370,28 @@ describe('group orders', () => {
     expect((await host.call('view_cart')).warnings).toEqual([]);
     expect((await host.call('add_to_cart', { dish_id: mine })).error).toBeUndefined();
     expect((await join('nope', { name: 'X' })).status).toBe(404);
+  });
+
+  it('gives the host and each friend the same shares, before and after the order', async () => {
+    const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+    const [a, b] = [await join(host.code, { name: 'Asha', diet: 'nonveg' }), await join(host.code, { name: 'Ben', diet: 'nonveg' })];
+    const look = async (cookie = '') => (await groupView(new Request('http://x', { headers: { cookie } }), at(host.code))).json();
+    const shares = (items: any[]) => split(items, 'Host').map((s) => `${s.name} ${s.amount}`);
+    const [own] = (await host.call('view_cart')).items, dish = a.view.menu.find((d: Json) => d.dish_id !== own.dish_id);
+    await change(host.code, a.cookie, dish.dish_id); await change(host.code, b.cookie, dish.dish_id);
+    // Both friends still hold one, but only one is left in the cart.
+    const { total } = await host.call('add_to_cart', { dish_id: dish.dish_id, quantity: 1, mode: 'set' });
+    const due = [`Host ${own.unit_price}`, `Asha ${dish.price}`];
+    expect(total).toBe(own.unit_price + dish.price);
+    expect(shares((await (await groupOpen(json('/api/group', {}, host.token), {})).json()).group.items)).toEqual(due);
+    expect(shares((await look(b.cookie)).items)).toEqual(due);
+    const { confirmation_id } = await host.call('preview_order');
+    expect((await host.call('place_order', { confirmation_id })).total).toBe(total);
+    const after = await look(a.cookie);
+    expect(after.order.status).toBe('PLACED');
+    expect(shares(after.items)).toEqual(due);
+    expect(JSON.stringify(after)).not.toMatch(/address|token|allergen/i);
+    expect((await look()).items).toEqual([]); // someone who never joined
   });
 
   // Each race runs many times, with a slightly different delay, because a wrong order only shows up now and then.

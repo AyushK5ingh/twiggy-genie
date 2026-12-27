@@ -53,12 +53,12 @@ async function take(tx: Tx, userId: string, dishId: string, quantity: number) {
   await forgetIfEmpty(tx, userId);
 }
 
-async function picks(code: string, cart: Awaited<ReturnType<typeof viewCart>>) {
+async function picks(code: string, items: { dish_id: string; name: string; quantity: number; unit_price: number; veg_type?: string }[]) {
   const sql = await db();
   const rows = await sql<{ name: string; member_id: string; dish_id: string; quantity: number }[]>`
     select m.name, m.id as member_id, p.dish_id, p.quantity from group_picks p join group_members m on m.id=p.member_id where m.code=${code} order by m.joined_at`;
   // The host may have changed the cart since, so the cart always wins.
-  return cart.items.map((i) => ({
+  return items.map((i) => ({
     dish_id: i.dish_id, name: i.name, quantity: i.quantity, veg_type: i.veg_type, unit_price: i.unit_price,
     added_by: rows.filter((r) => r.dish_id === i.dish_id).map((r) => ({ member_id: r.member_id, name: r.name, quantity: Math.min(r.quantity, i.quantity) })),
   }));
@@ -70,7 +70,7 @@ export async function hostGroup(user: User) {
   if (!g) return null;
   if (g.expired) { await closeGroup(user); return null; }
   const members = await sql<{ name: string }[]>`select name from group_members where code=${g.code} order by joined_at`;
-  return { code: g.code, friends: members.map((m) => m.name), items: await picks(g.code, await viewCart({ user })) };
+  return { code: g.code, friends: members.map((m) => m.name), items: await picks(g.code, (await viewCart({ user })).items) };
 }
 
 async function load(code: string, token: string | null) {
@@ -98,7 +98,8 @@ export async function friendView(code: string, token: string | null) {
     host: firstName(host), open, me: me ? { id: me.id, name: me.name } : null,
     friends: friends.map((m) => m.name),
     restaurant: cart.restaurant?.name ?? null,
-    items: open ? await picks(code, cart) : [],
+    // After the order, friends still see their share of what was really ordered.
+    items: open ? await picks(code, cart.items) : order && me ? await picks(code, order.items) : [],
     order: order ? { status: order.status, minutes_left: order.minutes_left, restaurant: order.restaurant.name } : null,
     menu: safe.map((d) => ({ dish_id: d.dish_id, name: d.name, price: d.price, veg_type: d.veg_type, spice_level: d.spice_level })),
     hidden: menu ? menu.dishes.length - safe.length : 0,

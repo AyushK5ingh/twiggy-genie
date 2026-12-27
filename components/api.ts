@@ -11,7 +11,7 @@ export type Order = {
   deliver_to: string; minutes_left: number; can_cancel: boolean; history: { status: string; at: string }[];
 };
 
-export type Group = { code: string; friends: string[]; items: { dish_id: string; name: string; quantity: number; added_by: { member_id: string; name: string; quantity: number }[] }[] };
+export type Group = { code: string; friends: string[]; items: { dish_id: string; name: string; quantity: number; unit_price: number; added_by: { member_id: string; name: string; quantity: number }[] }[] };
 
 /** A refused request, with the server's own message and code. `status` 0 means that no answer came back. */
 export class ApiError extends Error {

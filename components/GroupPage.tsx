@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { portions, split } from '@/lib/split';
 import { api, rupees } from './api';
 import { ALLERGENS, DIETS } from './ProfileFields';
 import { Mark, Route } from './Route';
@@ -29,7 +30,10 @@ export function GroupPage({ code }: { code: string }) {
     setBusy(true); setError('');
     try { setView(await api<View>(base + path, 'POST', data)); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  const mine = (dish: string) => view?.items.find((i) => i.dish_id === dish)?.added_by.find((a) => a.member_id === view.me?.id)?.quantity ?? 0;
+  const who = (i: View['items'][number]) => portions(i, view!.host);
+  // The same portions as the share below, so a dish the host lowered never shows as mine and costs me nothing.
+  const mine = (dish: string) => view?.items.filter((i) => i.dish_id === dish).flatMap(who).find((p) => p.id === view.me?.id)?.quantity ?? 0;
+  const share = view?.me && <p><b>Your share: {rupees(split(view.items, view.host).find((s) => s.id === view.me!.id)?.amount ?? 0)}</b></p>;
 
   return (
     <div className="group">
@@ -39,7 +43,7 @@ export function GroupPage({ code }: { code: string }) {
           <section className="card stack">
             <h1>{view.host === 'Your friend' ? 'Your order is in' : `${view.host} placed the order`}</h1>
             <p>{view.order.restaurant}{view.order.status === 'DELIVERED' ? ' has delivered your food. Enjoy!' : view.order.status === 'CANCELLED' ? ': this order was cancelled.' : `, about ${view.order.minutes_left} minutes away.`}</p>
-            {view.order.status !== 'CANCELLED' && <Route status={view.order.status} />}
+            {view.order.status !== 'CANCELLED' && <><Route status={view.order.status} />{share}</>}
           </section>
         ) : !view.open ? <section className="card stack"><h1>This group order is closed</h1><p>Ask {view.host === 'Your friend' ? 'your friend' : view.host} for a new link.</p></section> : !view.me ? (
           <form className="card" onSubmit={(e) => { e.preventDefault(); act('/join', { name, diet, allergens: avoid }); }}>
@@ -67,7 +71,9 @@ export function GroupPage({ code }: { code: string }) {
             {view.items.length > 0 && (
               <section className="card stack shared">
                 <h2>The order so far</h2>
-                <ul className="lines">{view.items.map((i) => <li key={i.dish_id}><Mark type={i.veg_type} /><span className="name">{i.quantity} × {i.name}<small>{i.added_by.length ? i.added_by.map((a) => a.name).join(', ') : view.host}</small></span></li>)}</ul>
+                <ul className="lines">{view.items.map((i) => <li key={i.dish_id}><Mark type={i.veg_type} /><span className="name">{i.quantity} × {i.name}<small>{rupees(i.unit_price * i.quantity)} · {who(i).map((p) => p.name).join(', ')}</small></span></li>)}</ul>
+                <div className="row total"><b>Total</b><b>{rupees(view.items.reduce((s, i) => s + i.unit_price * i.quantity, 0))}</b></div>
+                {share}
                 <p className="hint">{view.host} will review and place the order.</p>
               </section>
             )}
