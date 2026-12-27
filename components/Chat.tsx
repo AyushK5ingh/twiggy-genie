@@ -58,15 +58,13 @@ function ToolStep({ part }: { part: Any }) {
 }
 
 /** The order as Genie will place it. Built from the tool result, so it is always exact, whatever the model writes. */
-function OrderCard({ order, user }: { order: Any; user: Profile }) {
-  // Fixed when the card appears: a later profile change must not claim that this order was checked for it.
-  const [checked] = useState(() => [user.diet === 'nonveg' ? 'non-veg' : user.diet, ...user.allergens.map((a) => `no ${a.replace('_', ' ')}`)].join(', '));
+function OrderCard({ order }: { order: Any }) {
   return (
     <article className="slip" aria-label="Order to confirm">
       <header><b>{order.restaurant.name}</b><span>{order.eta_minutes} min</span></header>
       <ul className="lines">{order.items.map((i: Any) => <li key={i.dish_id}><Mark type={i.veg_type} /><span className="name">{i.quantity} × {i.name}</span><span>{rupees(i.line_total)}</span></li>)}</ul>
       <div className="row total"><b>Total</b><b>{rupees(order.total)}</b></div>
-      <p className="hint">To {order.deliver_to}. Checked: {checked}.</p>
+      <p className="hint">To {order.deliver_to}. Checked: {order.checked_for.join(', ')}.</p>
     </article>
   );
 }
@@ -81,6 +79,18 @@ function ideas(user: Profile): string[] {
 /** The server answers a refused message with JSON. Anything else is a lost connection or a crash. */
 function refusal(error: Error): { code: string; message: string } {
   try { return JSON.parse(error.message).error; } catch { return { code: '', message: 'That didn’t go through.' }; }
+}
+
+type Update = { after: number; text: string };
+/** The chat survives a refresh, in this tab only. All of the user's words are kept, because the server reads allergies from them. */
+const chatKey = (user: Profile) => `genie-chat-1:${user.id}`;
+export const forgetChat = (user: Profile) => { try { sessionStorage.removeItem(chatKey(user)); } catch { /* storage is off */ } };
+function savedChat(user: Profile): { messages: UIMessage[]; updates: Update[] } {
+  try { return JSON.parse(sessionStorage.getItem(chatKey(user))!) ?? { messages: [], updates: [] }; } catch { return { messages: [], updates: [] }; }
+}
+function saveChat(user: Profile, messages: UIMessage[], updates: Update[]) {
+  const words = () => messages.map((m) => ({ ...m, parts: m.parts.filter((p) => p.type === 'text') }));
+  for (const kept of [() => messages, words]) try { return sessionStorage.setItem(chatKey(user), JSON.stringify({ messages: kept(), updates })); } catch { /* full: keep only the words */ }
 }
 
 /** Voice through the browser's own speech tools, so it costs nothing. */
@@ -100,15 +110,18 @@ function useVoice(onText: (t: string) => void) {
   return { supported: Boolean(Speech), listening, toggle };
 }
 
-export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup, onLoggedOut }: { onLoggedOut: () => void; news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<void>; live?: Order; onOrder: (o: Order) => void; onNew: () => void }) {
+export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup, onLoggedOut, ask, onAsked, edits, covered }: { covered: boolean; onLoggedOut: () => void; ask: string; onAsked: () => void; edits: number; news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<void>; live?: Order; onOrder: (o: Order) => void; onNew: () => void }) {
   const [input, setInput] = useState('');
   const [speak, setSpeak] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [updates, setUpdates] = useState<{ after: number; text: string }[]>([]);
+  const [saved] = useState(() => savedChat(user));
+  const [updates, setUpdates] = useState<Update[]>(saved.updates);
   const end = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(false);
   const count = useRef(0);
   const transport = useMemo(() => new DefaultChatTransport({ api: '/api/chat' }), []);
   const { messages, sendMessage, status, error, stop, regenerate } = useChat({
+    messages: saved.messages,
     transport,
     onFinish: ({ message }: { message: UIMessage }) => {
       onChange().catch(() => {});
@@ -126,7 +139,9 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   const voice = useVoice((t) => send(t));
 
   useEffect(() => setMounted(true), []);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [messages, updates, status, live?.status, group?.code]);
+  useEffect(() => { if (status === 'ready' && messages.length) saveChat(user, messages, updates); }, [status, messages, updates, user]);
+  useEffect(() => { if (ask && !busy) { sendMessage({ text: ask }); onAsked(); } }, [ask, busy, sendMessage, onAsked]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || !scrolled.current ? 'auto' : 'smooth' }); scrolled.current = true; }, [messages, updates, status, live?.status, group?.code]);
 
   const told = useRef(news.length);
   useEffect(() => {
@@ -161,13 +176,15 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   const suggested = offered || /Would you like (?:that instead|(?:\d+ × )?\*\*[^*]+\*\* from \*\*[^*]+\*\*)\?/.test(said);
   const awaitingYes = /is still waiting\. Reply \*\*yes\*\*|Reply \*\*yes\*\* to place this order/.test(said) || !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
     && !last.parts.some((p: Any) => p.toolName === 'place_order' && p.output?.order_id);
-  // A friend added something after the order was shown, so it has to be shown again before a yes can count.
-  const outdated = updates.some((u) => u.after === messages.length && u.text.includes(' added '));
+  // A friend or the cart panel changed something after the order was shown, so it has to be shown again before a yes can count.
+  const [editsSeen, setEditsSeen] = useState(edits);
+  useEffect(() => setEditsSeen(edits), [messages.length]); // eslint-disable-line
+  const outdated = edits !== editsSeen || updates.some((u) => u.after === messages.length && u.text.includes(' added '));
   const model = last?.parts?.find((p: Any) => p.type === 'data-model')?.data.model as string | undefined;
   const updatesAt = (i: number) => updates.filter((u) => u.after === i).map((u, k) => <p key={`${i}-${k}`} className="update" role="status">{u.text}</p>);
 
   return (
-    <main className="chat">
+    <main className="chat" inert={covered}>
       <div className="log" aria-live="polite">
         {messages.length === 0 && (
           <div className="empty">
@@ -184,7 +201,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
               {(m.parts as Any[]).map((p, j) => {
                 const card = (m.parts as Any[]).findLastIndex((x) => x.toolName === 'preview_order' && x.output?.confirmation_id);
                 if (p.type === 'text') return p.text.trim() ? <div key={j} className="bubble"><Rich text={p.text} short={card >= 0 && card < j} /></div> : null;
-                return p.type === 'dynamic-tool' ? <Fragment key={j}><ToolStep part={p} />{j === card && <OrderCard order={p.output} user={user} />}</Fragment> : null;
+                return p.type === 'dynamic-tool' ? <Fragment key={j}><ToolStep part={p} />{j === card && <OrderCard order={p.output} />}</Fragment> : null;
               })}
             </div>
           </Fragment>

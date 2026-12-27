@@ -448,6 +448,7 @@ export async function previewOrder(ctx: Ctx, excludeAllergens?: string[]) {
     expires_at: (row.expires_at as Date).toISOString(),
     ...view,
     deliver_to: ctx.user.address,
+    checked_for: [c.diet === 'nonveg' ? 'non-veg' : c.diet, ...c.allergens.map((a) => `no ${a.replace('_', ' ')}`)],
     needs_second_confirmation: reasons.length > 0,
     second_confirmation_reasons: reasons,
     next_step: 'Show this preview to the user and wait for a clear yes. Only then call place_order with this confirmation_id.',

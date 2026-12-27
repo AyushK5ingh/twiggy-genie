@@ -118,7 +118,7 @@ export function createTwiggyServer(ctx: shop.Ctx) {
     description: 'Checks the cart and returns a confirmation_id that is valid for 10 minutes and for this exact cart. It does not place the order.',
     inputSchema: { exclude_allergens: allergens },
     outputSchema: {
-      confirmation_id: z.string(), expires_at: z.string(), ...Cart, deliver_to: z.string(),
+      confirmation_id: z.string(), expires_at: z.string(), ...Cart, deliver_to: z.string(), checked_for: z.array(z.string()),
       needs_second_confirmation: z.boolean(), second_confirmation_reasons: z.array(z.string()), next_step: z.string(),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },

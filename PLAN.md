@@ -14,11 +14,12 @@ Work here stays on the `next` branch. The submitted version is `main`, and nothi
   Verified: over HTTP on a production build, unsafe orders went from 40 of 40 tries to 0, and lost dishes from 21 of 30 to 0. Both races are now tests that failed before the fix. 55 tests, 46 of 46 basic evals, both browser walkthroughs.
 - [x] **Four small web bugs.** The share link scrolls into view. The first ideas stay inside the user's own budget. Quick taps on + and − all count: they show at once and are saved in one request. An error says what happened: how many minutes to wait, that the user was logged out, or that Twiggy is not answering. A server that does not answer no longer shows the guest button, which would have replaced the user's account.
   Verified in a browser at phone and laptop size, with slow, failing and refused requests: 18 checks, plus 102 tests, 46 of 46 basic evals and both walkthroughs.
+- [x] **Keep the chat after a refresh, and make the phone cart behave like a page.** The chat, the order card and the Yes button come back after a refresh, in that tab only, and are deleted by New chat and Log out. The card now shows the limits the server really checked, so a restored card cannot claim a check it never had. The cart has a Check out button. On a phone, Back and Escape close the cart, and focus stays inside it while it is open. After a change in the cart, Yes becomes "See the updated order".
+  Verified in a browser at phone and laptop size: 26 checks, among them one order from a yes after a refresh, a new budget and diet that still count, an allergy that holds, and full storage. Also 102 tests, 46 of 46 basic evals and all walkthroughs. Not verified: Safari and a real phone.
 
 ## Open, best first
 
 - [ ] **Fix follow-up edits in basic mode, including the app's own 'Something else' button** (bug, value 5 of 5, effort 3 of 5)
-- [ ] **Keep the chat after a refresh, and let the phone cart check out and close with Back** (feature, value 5 of 5, effort 3 of 5)
 - [ ] **Say why a search found nothing: closed, too expensive or misspelt** (bug, value 4 of 5, effort 2 of 5)
 - [ ] **Show who owes what in a group order** (feature, value 4 of 5, effort 2 of 5)
 - [ ] **Handle two dishes in one request** (feature, value 4 of 5, effort 3 of 5)

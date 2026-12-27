@@ -1,11 +1,25 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiError, type Cart, type Group, type Order, type Profile } from './api';
-import { Chat } from './Chat';
+import { Chat, forgetChat } from './Chat';
 import { SidePanel } from './SidePanel';
 import { ProfileDialog } from './ProfileDialog';
 import { Welcome } from './Welcome';
+
+/** On a phone the cart covers the chat, so it behaves like a page: Back and Escape close it, and focus stays inside. */
+function useCover(open: boolean, close: () => void) {
+  const narrow = useSyncExternalStore((cb) => { const m = matchMedia(NARROW); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb); }, () => matchMedia(NARROW).matches, () => false);
+  const covers = open && narrow;
+  useEffect(() => {
+    if (!covers) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [covers, close]);
+  return covers;
+}
+const NARROW = '(max-width: 860px)';
 
 export function App() {
   const [user, setUser] = useState<Profile | null | undefined>(undefined);
@@ -17,7 +31,21 @@ export function App() {
   const [chatKey, setChatKey] = useState(0);
   const [group, setGroup] = useState<Group | null>(null);
   const [news, setNews] = useState<string[]>([]);
+  const [ask, setAsk] = useState('');
+  const [edits, setEdits] = useState(0);
   const seen = useRef<Group | null>(null);
+  const cartButton = useRef<HTMLButtonElement>(null);
+
+  const showPanel = () => { history.pushState({ cart: true }, ''); setPanel(true); };
+  const hidePanel = useCallback(() => { if (history.state?.cart) history.back(); else setPanel(false); }, []);
+  const covers = useCover(panel, hidePanel);
+  useEffect(() => {
+    const follow = () => setPanel(Boolean(history.state?.cart));
+    follow(); addEventListener('popstate', follow);
+    return () => removeEventListener('popstate', follow);
+  }, []);
+  const covered = useRef(false);
+  useEffect(() => { if (covered.current && !covers) cartButton.current?.focus(); covered.current = covers; }, [covers]);
 
   const refresh = useCallback(async () => {
     const [c, o] = await Promise.all([api<Cart>('/api/cart'), api<{ orders: Order[] }>('/api/orders')]);
@@ -49,9 +77,10 @@ export function App() {
   useEffect(() => { if (user) checkGroup(); }, [user, checkGroup]);
   useEffect(() => { if (!group) return; const t = setInterval(() => { if (!document.hidden) checkGroup(); }, 4000); return () => clearInterval(t); }, [group?.code, checkGroup]); // eslint-disable-line
 
+  const asked = useCallback(() => setAsk(''), []);
   const updateOrder = useCallback((order: Order) => setOrders((list) => [order, ...list.filter((o) => o.order_id !== order.order_id)]), []);
 
-  const leave = () => { setEditing(false); setPanel(false); setCart(null); setOrders([]); takeGroup(null); setNews([]); setUser(null); };
+  const leave = () => { setEditing(false); hidePanel(); setAsk(''); setCart(null); setOrders([]); takeGroup(null); setNews([]); setUser(null); };
 
   if (user === undefined) return offline
     ? <main className="loading"><div className="stack" role="alert"><p>{offline}</p><button className="primary" onClick={start}>Try again</button></div></main>
@@ -63,22 +92,22 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="top">
+      <header className="top" inert={covers}>
         <span className="brand">Twiggy <b>Genie</b></span>
         <button className="chip-button" onClick={() => setEditing(true)} aria-label="Edit your profile">
           {user.diet === 'nonveg' ? 'Non-veg' : user.diet[0].toUpperCase() + user.diet.slice(1)}
           {user.allergens.length > 0 && ` · no ${user.allergens.map((a) => a.replace('_', ' ')).join(', ')}`} · {user.area}
         </button>
-        <button className="cart-button" onClick={() => setPanel((p) => !p)} aria-expanded={panel} aria-controls="side">
+        <button ref={cartButton} className="cart-button" onClick={showPanel} aria-expanded={panel} aria-controls="side">
           {live ? 'Order' : 'Cart'}{count > 0 && <span key={count} className="badge">{count}</span>}
         </button>
       </header>
-      <Chat key={chatKey} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => { setNews([]); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
-      <SidePanel open={panel} onClose={() => setPanel(false)} cart={cart} setCart={setCart} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
+      <Chat key={chatKey} covered={covers} ask={ask} onAsked={asked} edits={edits} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => { forgetChat(user); setNews([]); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
+      <SidePanel open={panel} covers={covers} onClose={hidePanel} onCheckout={() => { if (covers) hidePanel(); setAsk('Check out'); }} cart={cart} setCart={(c) => { setCart(c); setEdits((n) => n + 1); }} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
       {editing && (
         <ProfileDialog user={user} onClose={() => setEditing(false)}
           onSaved={(u) => { setUser(u); setEditing(false); }}
-          onLogout={async () => { await api('/api/auth/logout', 'POST'); leave(); }} />
+          onLogout={async () => { await api('/api/auth/logout', 'POST'); forgetChat(user); leave(); }} />
       )}
     </div>
   );

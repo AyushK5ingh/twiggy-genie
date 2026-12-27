@@ -21,8 +21,8 @@ export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) 
   );
 }
 
-export function SidePanel({ open, onClose, cart, setCart, orders, onOrder, group, onGroup }: {
-  open: boolean; onClose: () => void; cart: Cart | null; setCart: (c: Cart) => void; orders: Order[]; onOrder: (o: Order) => void; group: Group | null; onGroup: (open: boolean) => Promise<void>;
+export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, orders, onOrder, group, onGroup }: {
+  open: boolean; covers: boolean; onClose: () => void; onCheckout: () => void; cart: Cart | null; setCart: (c: Cart) => void; orders: Order[]; onOrder: (o: Order) => void; group: Group | null; onGroup: (open: boolean) => Promise<void>;
 }) {
   const by = (dish: string) => group?.items.find((i) => i.dish_id === dish)?.added_by.map((a) => a.name).join(', ');
   const [error, setError] = useState('');
@@ -30,11 +30,9 @@ export function SidePanel({ open, onClose, cart, setCart, orders, onOrder, group
   const [wanted, setWanted] = useState<Record<string, number>>({});
   const unsaved = useRef(new Map<string, number>());
   const timer = useRef(0);
-  const saving = useRef(false);
+  const queue = useRef(Promise.resolve(true));
   useEffect(() => () => clearTimeout(timer.current), []);
-  const save = async () => {
-    if (saving.current) return;
-    saving.current = true;
+  const save = () => (queue.current = queue.current.then(async () => {
     try {
       let next: Cart | undefined;
       while (unsaved.current.size) {
@@ -43,13 +41,17 @@ export function SidePanel({ open, onClose, cart, setCart, orders, onOrder, group
         next = await api<Cart>('/api/cart', 'POST', { dish_id, quantity, mode: 'set' });
       }
       if (next) setCart(next);
+      return true;
     } catch (e) {
       unsaved.current.clear();
       setError((e as Error).message);
       await api<Cart>('/api/cart').then(setCart).catch(() => {});
-    } finally { saving.current = false; setWanted(Object.fromEntries(unsaved.current)); }
-    if (unsaved.current.size) save(); // tapped while the failed change was being undone
-  };
+      return false;
+    } finally { setWanted(Object.fromEntries(unsaved.current)); }
+  }));
+  const checkOut = async () => { clearTimeout(timer.current); if (await save()) onCheckout(); };
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (covers) back.current?.focus(); }, [covers]);
   const change = (dish_id: string, quantity: number) => {
     setError('');
     setWanted((w) => ({ ...w, [dish_id]: quantity }));
@@ -59,8 +61,8 @@ export function SidePanel({ open, onClose, cart, setCart, orders, onOrder, group
   };
   const items = (cart?.items ?? []).map((i) => { const quantity = wanted[i.dish_id] ?? i.quantity; return { ...i, quantity, line_total: i.unit_price * quantity }; }).filter((i) => i.quantity > 0);
   return (
-    <aside id="side" className={open ? 'side open' : 'side'} aria-label="Cart and orders">
-      <button className="quiet close" onClick={onClose}>Back to chat</button>
+    <aside id="side" className={open ? 'side open' : 'side'} aria-label="Cart and orders" {...(covers && { role: 'dialog', 'aria-modal': true })}>
+      <button ref={back} className="quiet close" onClick={onClose}>Back to chat</button>
       <h2>Your cart</h2>
       {!cart || !items.length ? <p className="hint">Nothing here yet. Tell Genie what you’d like.</p> : (
         <>
@@ -80,7 +82,8 @@ export function SidePanel({ open, onClose, cart, setCart, orders, onOrder, group
           </ul>
           <div className="row total"><b>Total</b><b>{rupees(items.reduce((s, i) => s + i.line_total, 0))}</b></div>
           {cart.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
-          <p className="hint">To order, ask Genie to check out.</p>
+          <button className="primary" onClick={checkOut}>Check out</button>
+          <p className="hint">Genie shows you the final order and waits for your yes.</p>
           <Friends group={group} onGroup={onGroup} />
         </>
       )}
