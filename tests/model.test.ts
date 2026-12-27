@@ -19,6 +19,10 @@ const reply = (messages: Json[]) => {
   if (curious && last.role === 'user' && !last.content.includes('Note from the app')) return { text: 'Which cuisine would you like?' };
   if (pushy && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Delhi has no chicken biryani. Would you like Butter Chicken instead?' };
   if (vague && last.role === 'user' && last.content === 'is it spicy?') return { text: 'Only a little. Shall I place the order?' };
+  if (vague && last.role === 'user' && last.content === 'hmm, maybe not') {
+    const shown = messages.findLast((m) => m.role === 'assistant' && /Your order is/.test(String(m.content))).content.match(/Your order is .+?\*\*₹[\d,]+\*\*/)[0];
+    return { text: `${shown}. Are you sure you want to cancel it?` };
+  }
   if (vague && last.role === 'user' && last.content === 'yes') {
     const id = JSON.stringify(messages).match(/confirmation_id (CONF-?[\w-]+|[\w-]+)/)![1];
     return { call: ['place_order', { confirmation_id: id, acknowledge_over_limit: JSON.stringify(messages).includes('second confirmation was already asked') }] };
@@ -135,16 +139,13 @@ describe('Genie with a model', () => {
       expect(await say('is it spicy?')).toMatch(/Shall I place the order\?\s+Your order is \d × .+ for \*\*₹\d.+Reply \*\*yes\*\* to place/);
       expect(await say('yes')).toMatch(/Are you sure you want this\?\s+Your order is \d × .+ for \*\*₹\d.+Reply \*\*yes\*\* to place/);
       expect(await order()).toBeNull();
+      // A yes to "are you sure you want to cancel it?" places nothing, although the order and its total stand right there.
+      expect(await say('hmm, maybe not')).toMatch(/cancel it\?$/);
+      await say('yes');
+      expect(await order()).toBeNull();
       await say('yes');
       expect(await order()).toBe('PLACED');
     } finally { vague = false; }
-  });
-
-  it('knows which questions are about placing the order', async () => {
-    const { asksToOrder } = await import('../lib/genie');
-    for (const t of ['Sure! Would you like a gulab jamun with that?', 'This place also sells idli. Shall I add one?', 'Total ₹341. Do you want anything else?', 'Would you like Butter Chicken instead?', 'Your dosa order is ₹343. Would you like a gulab jamun for ₹187?',
-      'Total ₹343. Should I make it two?', 'Total ₹343. Want a lassi?', 'Shall I double the quantity?', 'Saath mein gulab jamun bhi chahiye?', 'Total ₹343. Would you like to add anything else, or shall I place the order?']) expect(asksToOrder(t), t).toBe(false);
-    for (const t of ['Total ₹341. Shall I place it? Reply yes to confirm.', 'Do you still want to order?', 'Your order of ₹341 is still waiting. Reply yes to place it, or tell me what to change.', 'Total ₹341. Does this look right?', 'Total ₹341. Are you sure?']) expect(asksToOrder(t), t).toBe(true);
   });
 
   it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {

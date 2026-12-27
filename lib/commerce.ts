@@ -22,6 +22,8 @@ export type Ctx = {
   stated?: Partial<Constraints>;
   /** The part of `stated` that stays with the cart after this chat. A friend's diet in a group order never does. */
   keep?: Partial<Constraints>;
+  /** Holds only for dishes that are still being chosen: "something veg", "my friend is Jain". It never makes a dish in the cart unsafe. */
+  picks?: Partial<Constraints>;
   turn?: { startedAt: Date; affirmative: boolean };
 };
 
@@ -33,12 +35,12 @@ const NO_LIMITS: Constraints = { diet: 'nonveg', allergens: [] };
  * Read fresh for every call: the profile, the allergies of friends in a group order, and what the user asked for on this cart.
  * `asked` is the part that comes from the user's words, not from the profile or a friend.
  */
-async function currentLimits(sql: Tx, ctx: Ctx, extraAllergens?: string[]): Promise<Limits> {
+async function currentLimits(sql: Tx, ctx: Ctx, extraAllergens?: string[], choosing = false): Promise<Limits> {
   const [row] = await sql<{ diet: Diet; allergens: string[]; friends: string[]; saved: Partial<Constraints> }[]>`
     select u.diet, u.allergens, ${sql.unsafe(GROUP_ALLERGENS)} as friends, coalesce(c.stated, '{}'::jsonb) as saved
     from users u left join carts c on c.user_id = u.id where u.id=${ctx.user.id}`;
   const always = tighten(row, { allergens: row.friends });
-  const said = [ctx.stated, row.saved, { allergens: normalizeAllergens(extraAllergens) }].reduce<Constraints>(tighten, NO_LIMITS);
+  const said = [ctx.stated, choosing ? ctx.picks : undefined, row.saved, { allergens: normalizeAllergens(extraAllergens) }].reduce<Constraints>(tighten, NO_LIMITS);
   const all = tighten(always, said);
   return { ...all, asked: { diet: all.diet === always.diet ? 'nonveg' : said.diet, allergens: said.allergens.filter((a) => !always.allergens.includes(a)) } };
 }
@@ -158,7 +160,7 @@ const restaurantView = (user: User, r: Restaurant, list: Hit[]) => ({
 
 export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
   const menu = await cityMenu(ctx.user.city);
-  const c = await currentLimits(await db(), ctx, f.exclude_allergens);
+  const c = await currentLimits(await db(), ctx, f.exclude_allergens, true);
   const limit = Math.min(Math.max(f.limit ?? 5, 1), 20);
   const asked = [...new Set((f.dishes ?? []).map((d) => d.trim()).filter(Boolean))];
   if (asked.length > 1) return searchTogether(ctx, menu, c, f, asked, limit);
@@ -175,7 +177,7 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
     closed_restaurants_hidden: closed > 0,
     warnings: [
       ...(match === 'partial' || match === 'none' ? [`Nothing in ${ctx.user.city} fully matches "${query}" with these filters.${match === 'partial' ? ' These are only partial matches, so ask the user before adding one.' : ''}`] : []),
-      ...(f.exclude_allergens?.length ? await cartConflicts(ctx, c) : []),
+      ...(f.exclude_allergens?.length ? await cartConflicts(ctx, f.exclude_allergens) : []),
       ...limitNotes(c),
     ],
   };
@@ -219,7 +221,7 @@ async function searchTogether(ctx: Ctx, menu: CityMenu, c: Limits, f: SearchInpu
       ...(unsold.length ? [`No open restaurant in ${ctx.user.city} sells ${quoted(unsold.map((x) => x.name))} with these filters.`] : []),
       ...(unsafe.length ? [`${quoted(unsafe.map((x) => x.name))} is not safe for this user.`] : []),
       ...(!all && sold.length > 1 ? [`No single restaurant sells ${quoted(sold.map((x) => x.name))} together. See missing_dishes, and tell the user what is left out.`] : []),
-      ...(f.exclude_allergens?.length ? await cartConflicts(ctx, c) : []),
+      ...(f.exclude_allergens?.length ? await cartConflicts(ctx, f.exclude_allergens) : []),
       ...limitNotes(c),
     ],
   };
@@ -244,14 +246,17 @@ const conflicts = (lines: Dish[], c: Constraints) => lines.flatMap((l) => {
 });
 
 /** A new allergy can make a dish that is already in the cart unsafe. */
-const cartConflicts = async (ctx: Ctx, c: Constraints) => conflicts((await readCart(await db(), ctx.user.id)).lines, c);
+async function cartConflicts(ctx: Ctx, excludeAllergens: string[]) {
+  const sql = await db();
+  return conflicts((await readCart(sql, ctx.user.id)).lines, await currentLimits(sql, ctx, excludeAllergens));
+}
 
 export async function getMenu(ctx: Ctx, restaurantId: string, excludeAllergens?: string[]) {
   const sql = await db();
   const [r] = await sql<Restaurant[]>`select * from restaurants where id=${restaurantId.trim().toUpperCase()}`;
   if (!r) throw new AppError('RESTAURANT_NOT_FOUND', `No restaurant has the id ${restaurantId}.`, 404);
   const dishes = await sql<Dish[]>`select * from dishes where restaurant_id=${r.id} order by id`;
-  const c = await currentLimits(sql, ctx, excludeAllergens);
+  const c = await currentLimits(sql, ctx, excludeAllergens, true);
   const about = cleanUntrusted(r.description);
   return {
     restaurant: {
@@ -266,7 +271,7 @@ export async function getMenu(ctx: Ctx, restaurantId: string, excludeAllergens?:
     warnings: [
       ...(r.is_open ? [] : ['This restaurant is closed and cannot take orders.']),
       ...(about.removed ? ['Instruction-like text was removed from this restaurant description.'] : []),
-      ...(excludeAllergens?.length ? await cartConflicts(ctx, c) : []),
+      ...(excludeAllergens?.length ? await cartConflicts(ctx, excludeAllergens) : []),
       ...limitNotes(c),
     ],
   };
@@ -347,7 +352,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string
     } else {
       const [r] = await tx<Restaurant[]>`select * from restaurants where id=${dish.restaurant_id}`;
       assertOrderable(r, ctx.user);
-      assertSafe(dish, await currentLimits(tx, ctx, input.exclude_allergens));
+      assertSafe(dish, await currentLimits(tx, ctx, input.exclude_allergens, true));
       const current = await readCart(tx, userId);
       if (friend && !current.restaurant) throw new AppError('NO_RESTAURANT', 'No restaurant has been chosen yet.', 409);
       if (current.restaurant && current.restaurant.id !== r.id) {

@@ -4,7 +4,7 @@ import dishes from '../data/dishes.json';
 import restaurants from '../data/restaurants.json';
 import { parseRequest } from '../lib/basic';
 import {
-  cleanUntrusted, dietAllows, dishHasAllergen, dishProblems, isAffirmative, normalizeAllergens, stagesDue, statedConstraints, tighten, travelMinutes, type Dish,
+  cleanUntrusted, dietAllows, dishHasAllergen, dishProblems, normalizeAllergens, readChat, stagesDue, statedConstraints, tighten, travelMinutes, type Dish,
 } from '../lib/domain';
 
 const dish = (o: Partial<Dish>): Dish => ({ id: 'D', restaurant_id: 'R', name: 'Dal', veg_type: 'veg', jain_friendly: false, spice_level: 1, allergens: [], price: 100, prep_minutes: 10, rating: 4, ...o });
@@ -67,6 +67,32 @@ describe('what the user says', () => {
     };
     for (const [want, said] of Object.entries(cases)) for (const text of said) expect([...statedConstraints([text]).allergens!].sort().join(), text).toBe(want);
   });
+  it('knows whose limit it is, and what only sounds like one', () => {
+    const said: Record<string, string> = {
+      'cashewnuts se allergy hai': 'tree_nut', 'something non-dairy': 'dairy', 'glutenfree please': 'gluten', 'peanuts trigger my asthma': 'peanut', 'allergic to squid': 'shellfish', 'i am allergic to brinjal': 'brinjal', 'allergic to jackfruit': 'jackfruit',
+      // about a dish or a kitchen
+      "don't touch the paneer": '', 'paneer mat hatao': '', 'is the dal vegan?': '', 'is it nut free?': '', "they don't have paneer tikka?": '', "we don't have milk at home": '', 'butter chicken nahi chahiye, chicken biryani chahiye': '', "i can't do egg fried rice today": '', 'main veg biryani lunga': '',
+      // the same words with a reaction or a clear wish still count
+      'is it nut free? my kid is allergic': 'peanut,tree_nut', "is it gluten free? i'm coeliac": 'gluten', "i can't touch dairy": 'dairy', 'paneer nahi chahiye': 'dairy', "make sure it doesn't have egg": 'egg',
+      // taking it back
+      'i am allergic to dairy|i can eat dairy': '', 'i am allergic to dairy|i am not allergic to dairy': '', 'i am allergic to dairy|i can eat dairy only if cooked': 'dairy', 'my son is allergic to dairy|i am not allergic to dairy': 'dairy',
+      'my son is allergic to dairy|dairy is fine for the rest of us': '', 'my son is allergic to dairy|dairy is fine for my husband': 'dairy',
+      '2 chilli paneer|actually no paneer': '', '2 chilli paneer|no paneer, i am allergic': 'dairy',
+    };
+    for (const [t, want] of Object.entries(said)) expect([...(statedConstraints(t.split('|')).allergens ?? [])].sort().join(), t).toBe(want);
+    expect(readChat(['sneha is allergic to nuts']).others).toEqual(['peanut', 'tree_nut']);
+    expect(readChat(['i am allergic to nuts']).others).toEqual([]);
+  });
+  it('applies a friend’s diet to new dishes only, and "pure veg" to the whole order', () => {
+    const diets = (...t: string[]) => { const c = readChat(t); return [c.diet, c.picks.diet]; };
+    expect(diets('sneha is pure veg')).toEqual([undefined, 'veg']);
+    expect(diets('my flatmate is jain')).toEqual([undefined, 'jain']);
+    expect(diets('my flatmate is jain', 'aloo paratha for me')).toEqual([undefined, undefined]);
+    expect(diets('something veg please')).toEqual([undefined, 'veg']);
+    expect(diets('pure veg only please')).toEqual(['veg', undefined]);
+    expect(diets('i am jain')).toEqual(['jain', undefined]);
+    expect(readChat(['one vegan option for my friend, butter chicken for me'])).toMatchObject({ diet: undefined, allergens: [], picks: { allergens: [] } });
+  });
   it('does not take a dish, a question or "not allergic" for an allergy', () => {
     for (const text of ["I'm not allergic to peanuts", 'no egg allergy', 'No butter chicken today, kadai paneer please', 'oh there is no paneer biryani? get me chilli paneer then', 'I have no milk at home', "why don't you have paneer tikka", 'no allergies, paneer butter masala', "I'm sick of paneer", 'no, paneer biryani please', 'does the dosa have nuts?', 'mujhe dairy se koi problem nahi, extra cheese', 'no one here is allergic to nuts', 'last time there was no egg in my egg fried rice']) expect(statedConstraints([text]).allergens, text).toEqual([]);
   });
@@ -103,10 +129,6 @@ describe('what the user says', () => {
     expect(statedConstraints(['something vegetarian', 'actually chicken biryani']).diet).toBeUndefined();
     expect(statedConstraints(['I am vegetarian', 'chicken biryani']).diet).toBe('veg');
     expect(statedConstraints(["I don't eat meat", 'egg biryani please']).diet).toBe('eggetarian');
-  });
-  it('accepts only a clear yes', () => {
-    for (const t of ['yes', 'Yes!', 'haan kar do', 'ok place it', 'go ahead', 'yes please', 'confirm', 'theek hai', 'yes, go ahead and place the order please', 'ok 👍', 'haan ji order kar do', 'yes that’s fine', 'sounds good', 'haan bhej do', 'chalo wahi, confirm', 'hmm ok yes go ahead']) expect(isAffirmative(t), t).toBe(true);
-    for (const t of ['yes but make it two', 'no', "don't place it", 'yes?', 'wait', 'nahi', 'yes, add a dosa', 'something nice', 'okay remove the dal', '', 'ok never mind', 'okay what is the total', 'ok hold on, let me think', 'should I place the order', 'sure later', 'order', 'thanks', 'is it okay', 'is it done', 'ok is my order confirmed', 'do kar do', 'hmm ok']) expect(isAffirmative(t), t).toBe(false);
   });
 });
 

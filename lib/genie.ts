@@ -5,7 +5,8 @@ import type { User } from './auth';
 import { askedDishes, basicReply, hasDetail, PAUSED, previewText, type History } from './basic';
 import { pendingConfirmation, rememberForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
-import { isAffirmative, readChat, tighten } from './domain';
+import { agreesTo, asksToOrder, INVITE, showsOrder, soundsLikeOrdering } from './consent';
+import { readChat, tighten } from './domain';
 import { candidates, rest } from './llm';
 import { createTwiggyServer } from './mcp';
 import { baseName } from './read';
@@ -92,21 +93,6 @@ async function connect(ctx: Ctx) {
   return { client, call, close: () => client.close() };
 }
 
-/** True when the reply names every dish in the cart and the total, so the user saw exactly this order. */
-const showsOrder = (reply: string, cart: { items: { name: string }[]; total: number }) => {
-  const said = reply.replace(/,(?=\d)/g, '').toLowerCase();
-  return new RegExp(`(?<!\\d)${cart.total}(?!\\d)`).test(said) && cart.items.every((i) => said.includes(baseName(i.name).toLowerCase()));
-};
-const lastQuestion = (reply: string) => reply.split(/(?<=[.!?])\s+|\n+/).findLast((s) => /\?|\breply\W+yes\b/i.test(s)) ?? '';
-const TO_ORDER = /\b(?:place|confirm|are you sure|still want|go ahead|proceed|check ?out|order (?:it|this|kar)|(?:looks?|sounds?|all) (?:right|good|ok|okay|correct)|is (?:this|that|it) (?:right|ok|okay|correct|fine))\b/i;
-const SOMETHING_ELSE = /\b(?:instead|replace|swap|add|also|too|another|else|anything|something|remove|change|different|which|what|with (?:that|it)|make|double|extra|more|bhi|or (?:do|would) you)\b/i;
-/** True when the last question can only mean "shall I place this order?". A yes to any other question places nothing. */
-export const asksToOrder = (reply: string) => {
-  const q = lastQuestion(reply);
-  return TO_ORDER.test(q) && (/\breply\W+yes\W+to (?:place|confirm|go ahead)/i.test(q) || !SOMETHING_ELSE.test(q));
-};
-const INVITE = 'Reply **yes** to place this order, or tell me what to change.';
-
 export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: string[] } = {}): AsyncGenerator<GenieEvent> {
   const sql = await db();
   const [{ now }] = await sql`select now() as now`;
@@ -114,16 +100,16 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   // A yes counts only as an answer to the order itself, not to "would you like a kathi roll instead?".
   const waiting = await pendingConfirmation(user);
   const replies = history.slice(0, -1).filter((m) => m.role === 'assistant').map((m) => m.text.replace(/\[Dishes found earlier:[\s\S]*$/, ''));
-  // After "not yet", a plain "ok" is not enough. "Ok, place it" is, because the user saw the order just before.
+  // After "not yet" or "there is no chai", a plain "ok" is not enough. "Ok, place it" is, because those replies asked nothing else.
   const explicit = /\b(?:place|order|confirm|go ahead|go for it|check ?out|book|send)\b/i.test(latest);
-  const lastReply = (explicit ? replies.findLast((x) => !x.startsWith(PAUSED)) : replies.at(-1)) ?? '';
+  const lastReply = (explicit ? replies.findLast((x) => !x.startsWith(PAUSED) && /\?|\breply\W+yes\b/i.test(x)) : replies.at(-1)) ?? '';
   const chat = readChat(options.said ?? history.filter((m) => m.role === 'user').map((m) => m.text));
   // What the user said in an earlier chat about this cart still counts, also while a swap empties the cart for a moment.
   const saved = await rememberForCart(user.id, chat.keep, chat.fine);
-  const limits = { user, stated: tighten(saved, chat), keep: tighten(saved, chat.keep) };
+  const limits = { user, stated: tighten(saved, chat), keep: tighten(saved, chat.keep), picks: chat.picks };
   const before = await viewCart(limits);
   const shown = Boolean(waiting && waiting.total === before.total && showsOrder(lastReply, before) && asksToOrder(lastReply));
-  const saidYes = isAffirmative(latest) && shown;
+  const saidYes = agreesTo(latest, before) && shown;
   const ctx: Ctx = {
     ...limits,
     turn: { startedAt: now as Date, affirmative: saidYes },
@@ -134,6 +120,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   let placed: any = null;
   let cartChanged = false;
   let preview: any = null;
+  let askAgain = false; // the order needs a second yes, for example because it is over budget
   let offered = false; // this reply suggests another dish, so its question is not about the order
   const usage = { input: 0, output: 0 };
 
@@ -144,7 +131,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     if (name === 'place_order' && !output.error) placed = output;
     if (name === 'add_to_cart' && !output.error) { cartChanged = true; preview = null; }
     if (name === 'preview_order') preview = output.error ? null : output;
-    if (name === 'place_order') preview = null;
+    if (name === 'place_order') { preview = null; askAgain = output.error?.code === 'SECOND_CONFIRMATION_REQUIRED'; }
     queue.push({ type: 'tool-end', id, name, output });
     return output;
   };
@@ -227,8 +214,8 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
             // Small models sometimes prepare an order and then forget to show it. A yes must always answer an order the user saw.
             if (preview && !showsOrder(reply, preview)) yield { type: 'text', delta: `\n\n${previewText(preview)}` };
             else if (preview && !offered && !asksToOrder(reply)) yield { type: 'text', delta: `\n\n${INVITE}` };
-            // The same when the model asks "Shall I place it?" or "Are you sure?" in its own words, or together with another question.
-            else if (waiting && !preview && !placed && !cartChanged && !offered && TO_ORDER.test(lastQuestion(reply)) && !(showsOrder(reply, before) && asksToOrder(reply))) {
+            // The same when the model asks "Are you sure?" in its own words, and always when the order needs a second yes.
+            else if (waiting && !preview && !placed && !cartChanged && !offered && (askAgain || soundsLikeOrdering(reply)) && !(showsOrder(reply, before) && asksToOrder(reply))) {
               yield { type: 'text', delta: `\n\nYour order is ${before.items.map((x) => `${x.quantity} × ${x.name}`).join(', ')} for **₹${before.total.toLocaleString('en-IN')}**. ${INVITE}` };
             }
             yield { type: 'done', model: used, usage, toolCalls };

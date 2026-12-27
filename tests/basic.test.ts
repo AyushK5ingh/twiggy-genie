@@ -4,11 +4,11 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 type Json = any;
 
 /** Talks to basic mode the way the chat does: the whole history is sent each time. */
-async function chat() {
+async function chat(profile = {}) {
   const { createUser } = await import('../lib/auth');
   const { runGenie } = await import('../lib/genie');
   const { viewCart, trackOrder } = await import('../lib/commerce');
-  const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+  const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru', ...profile } as never, { kind: 'eval' });
   const history: { role: 'user' | 'assistant'; text: string }[] = [];
   const say = async (text: string) => {
     history.push({ role: 'user', text });
@@ -147,7 +147,7 @@ describe('basic mode', () => {
     await c.say('masala dosa for 3');
     const before = await c.cart();
     for (const t of ['will that empty my cart?', 'cart khali mat karo', "don't remove the dosa", 'is there any gulab jamun?', 'how much for 2?', "I don't want anything else", 'kuch aur nahi chahiye', 'not too expensive, good',
-      'one of us is allergic to peanuts', 'I can wait for 10 minutes', 'one more thing, please ring the bell', 'extra chutney with the dosa please', 'yes place the dosa order', 'no change']) {
+      'one of us is allergic to peanuts', 'I can wait for 10 minutes', 'one more thing, please ring the bell', 'extra chutney with the dosa please', 'no change']) {
       await c.say(t);
       expect(await c.cart(), t).toBe(before);
     }
@@ -230,5 +230,76 @@ describe('basic mode', () => {
     expect(await c.cart()).toBe('');
     await c.say('the second one');
     expect(await c.cart()).toBe(`2 ${second.toLowerCase()}`); // they asked for two
+  });
+  it('keeps everybody’s dishes when one friend has a diet', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    await c.say('3 chicken biryani for us');
+    const before = await c.cart();
+    expect(before).toMatch(/3 .*chicken biryani/);
+    await c.say('oh sneha is coming too, shes pure veg. one veg biryani for her');
+    expect(await c.cart()).toMatch(new RegExp(`${before.replace(/[()]/g, '\\$&')}, 1 veg`));
+    await c.say('something veg for her too');
+    expect(await c.cart()).toContain(before);
+  });
+  it('asks what to do about a friend’s allergy, and orders nothing until that is settled', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('2 chole bhature and 2 paneer butter masala');
+    const before = await c.cart();
+    expect(await c.say('wait rohit cant have dairy, allergic hai')).toMatch(/contains dairy.*remove the paneer butter masala.*dairy is fine for the rest of us/s);
+    for (const t of ['yes', 'ok order it', 'place the order']) await c.say(t);
+    expect([await c.cart(), await c.order()]).toEqual([before, null]);
+    expect(await c.say('dairy is fine for the rest of us')).toMatch(/dairy is fine again.*Reply \*\*yes\*\*/s);
+    await c.say('yes');
+    expect(await c.order()).toBe('PLACED');
+  });
+  it('takes an unsafe dish out at once when the user has the allergy, also inside a longer message', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    await c.say('crab masala');
+    expect(await c.say('prawns nhi, allergy h mujhe. fish fry?')).toMatch(/I took \*\*Crab Masala.*out of your cart/s);
+    expect(await c.cart()).not.toMatch(/crab|prawn/);
+  });
+  it('does not take a question about a diet for a wish', async () => {
+    const c = await chat();
+    await c.say('masala dosa');
+    const before = await c.cart();
+    for (const t of ['is it vegan?', 'is it gluten free?', "don't touch the dosa"]) await c.say(t);
+    expect(await c.cart()).toBe(before);
+    await c.say('kadai paneer instead'); // still allowed, because nobody asked for a vegan meal
+    expect(await c.cart() + await c.say('yes')).toMatch(/kadai paneer/i);
+  });
+  it('says that a placed order cannot be changed, and opens no second cart', async () => {
+    const c = await chat();
+    await c.say('2 masala dosa'); await c.say('yes');
+    for (const t of ['wait make it 3', 'one person left, can u make it 1']) expect(await c.say(t), t).toMatch(/already placed.*cancel my order/s);
+    expect(await c.cart()).toBe('');
+    expect(await c.say('yes')).not.toMatch(/is placed with/);
+  });
+  it('understands small corrections', async () => {
+    const c = await chat();
+    await c.say('6 masala dosa');
+    const steps: [string, RegExp][] = [['arre 6 nahi 4', /^4 masala dosa/], ['make it 5, karan is joining', /^5 /], ["actually no he's not", /^4 /], ['add 2 idli', /^4 .*, 2 idli/], ['idli bhi 3 karo', /, 3 idli/], ['remove her idli', /, 2 idli/],
+      ['idli double kar do', /, 4 idli/], ['dosa sirf 1', /^1 .*, 4 idli/], ['skip the idli, only dosa. total?', /^1 masala dosa[^,]*$/]];
+    for (const [t, want] of steps) { await c.say(t); expect(await c.cart(), t).toMatch(want); }
+  });
+  it('drops the paneer dish for "no paneer", without calling it an allergy', async () => {
+    const c = await chat({ diet: 'veg', city: 'Delhi' });
+    await c.say('2 hakka noodles, 1 veg manchurian, 2 chilli paneer');
+    expect(await c.say('actually no paneer')).toMatch(/I removed 2 × Chilli Paneer/);
+    expect(await c.say('is it spicy?')).not.toMatch(/dairy/);
+  });
+  it('compares dishes when asked which one is milder, and leaves the cart alone', async () => {
+    const c = await chat();
+    expect(await c.say('mood for dosa but not sure which')).toMatch(/1\. .*2\. /s);
+    expect(await c.say('which one is milder')).toMatch(/is the mildest.*Would you like/s);
+    expect(await c.cart()).toBe('');
+    await c.say('2 of the milder one');
+    expect(await c.cart()).toMatch(/^2 .*dosa/);
+  });
+  it('remembers the headcount and the budget from two messages ago', async () => {
+    const c = await chat({ diet: 'eggetarian', city: 'Mumbai' });
+    await c.say('4 log hai tonight, 1500 total budget, suggest');
+    const said = await c.say('veg biryani');
+    expect(await c.cart()).toMatch(/^4 veg/);
+    expect(Number(said.match(/Total ₹([\d,]+)/)![1].replace(',', ''))).toBeLessThanOrEqual(1500);
   });
 });

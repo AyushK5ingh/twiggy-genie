@@ -152,7 +152,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   const said = !busy && last?.role === 'assistant' ? last.parts.filter((p: Any) => p.type === 'text').map((p: Any) => p.text).join('') : '';
   const replacing = said.includes('Should I replace it with');
   const suggested = offered || /Would you like (?:that instead|(?:\d+ × )?\*\*[^*]+\*\* from \*\*[^*]+\*\*)\?/.test(said);
-  const awaitingYes = said.includes('is still waiting. Reply **yes**') || !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
+  const awaitingYes = /is still waiting\. Reply \*\*yes\*\*|Reply \*\*yes\*\* to place this order/.test(said) || !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
     && !last.parts.some((p: Any) => p.toolName === 'place_order' && p.output?.order_id);
   // A friend added something after the order was shown, so it has to be shown again before a yes can count.
   const outdated = updates.some((u) => u.after === messages.length && u.text.includes(' added '));
