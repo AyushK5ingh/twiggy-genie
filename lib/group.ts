@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { User } from './auth';
-import { addToCart, assertGroupOpen, forgetIfEmpty, getMenu, listOrders, trimPicks, viewCart } from './commerce';
+import { addToCart, assertGroupOpen, forgetIfEmpty, getMenu, listOrders, trackOrder, trimPicks, viewCart } from './commerce';
 import { db, GROUP_ALLERGENS } from './db';
 import { DIETS, normalizeAllergens, type Diet } from './domain';
 import { AppError } from './errors';
+import { split } from './split';
 
 /**
  * Group orders. Friends open a link, say what they cannot eat, and add dishes to the host's cart.
@@ -56,8 +57,8 @@ async function take(tx: Tx, userId: string, dishId: string, quantity: number) {
 async function picks(code: string, items: { dish_id: string; name: string; quantity: number; unit_price: number; veg_type?: string }[]) {
   const sql = await db();
   const rows = await sql<{ name: string; member_id: string; dish_id: string; quantity: number }[]>`
-    select m.name, m.id as member_id, p.dish_id, p.quantity from group_picks p join group_members m on m.id=p.member_id where m.code=${code} order by m.joined_at`;
-  // The host may have changed the cart since, so the cart always wins.
+    select m.name, m.id as member_id, p.dish_id, p.quantity from group_picks p join group_members m on m.id=p.member_id where m.code=${code} order by m.joined_at, m.id`;
+  // The host may change the cart between these two reads, so the cart always wins.
   return items.map((i) => ({
     dish_id: i.dish_id, name: i.name, quantity: i.quantity, veg_type: i.veg_type, unit_price: i.unit_price,
     added_by: rows.filter((r) => r.dish_id === i.dish_id).map((r) => ({ member_id: r.member_id, name: r.name, quantity: Math.min(r.quantity, i.quantity) })),
@@ -71,6 +72,17 @@ export async function hostGroup(user: User) {
   if (g.expired) { await closeGroup(user); return null; }
   const members = await sql<{ name: string }[]>`select name from group_members where code=${g.code} order by joined_at`;
   return { code: g.code, friends: members.map((m) => m.name), items: await picks(g.code, (await viewCart({ user })).items) };
+}
+
+/** The host's latest orders. One that friends added to also says who owes what: only names and amounts, because the host collects the money. */
+export async function hostOrders(user: User) {
+  const sql = await db();
+  const [orders, groups] = await Promise.all([listOrders({ user }), sql<{ code: string; order_id: string }[]>`select code, order_id from groups where user_id=${user.id} and order_id is not null`]);
+  return Promise.all(orders.map(async (o) => {
+    const g = groups.find((x) => x.order_id === o.order_id);
+    const shares = g ? split(await picks(g.code, o.items), 'You').map(({ name, amount }) => ({ name, amount })) : [];
+    return shares.length > 1 ? { ...o, shares } : o;
+  }));
 }
 
 async function load(code: string, token: string | null) {
@@ -89,17 +101,18 @@ export async function friendView(code: string, token: string | null) {
   const { g, host, me } = await load(code, token);
   const sql = await db();
   const friends = await sql<{ name: string }[]>`select name from group_members where code=${code} order by joined_at`;
-  const cart = await viewCart({ user: host });
-  const [order] = g.order_id ? (await listOrders({ user: host })).filter((o) => o.order_id === g.order_id) : [];
   const open = !g.closed && !g.expired;
-  const menu = open && me && cart.restaurant ? await getMenu({ user: host, stated: { diet: me.diet } }, cart.restaurant.restaurant_id) : null;
+  // Links live on in chats. Once the group is over, a link shows its own order and never what the host is choosing now.
+  const cart = open ? await viewCart({ user: host }) : null;
+  const order = g.order_id ? await trackOrder({ user: host }, g.order_id) : null;
+  const menu = me && cart?.restaurant ? await getMenu({ user: host, stated: { diet: me.diet } }, cart.restaurant.restaurant_id) : null;
   const safe = menu?.dishes.filter((d) => d.safe_for_you) ?? [];
   return {
     host: firstName(host), open, me: me ? { id: me.id, name: me.name } : null,
     friends: friends.map((m) => m.name),
-    restaurant: cart.restaurant?.name ?? null,
+    restaurant: (cart?.restaurant ?? order?.restaurant)?.name ?? null,
     // After the order, friends still see their share of what was really ordered.
-    items: open ? await picks(code, cart.items) : order && me ? await picks(code, order.items) : [],
+    items: cart ? await picks(code, cart.items) : order && me ? await picks(code, order.items) : [],
     order: order ? { status: order.status, minutes_left: order.minutes_left, restaurant: order.restaurant.name } : null,
     menu: safe.map((d) => ({ dish_id: d.dish_id, name: d.name, price: d.price, veg_type: d.veg_type, spice_level: d.spice_level })),
     hidden: menu ? menu.dishes.length - safe.length : 0,

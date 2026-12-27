@@ -78,7 +78,8 @@ export function App() {
   useEffect(() => { if (!group) return; const t = setInterval(() => { if (!document.hidden) checkGroup(); }, 4000); return () => clearInterval(t); }, [group?.code, checkGroup]); // eslint-disable-line
 
   const asked = useCallback(() => setAsk(''), []);
-  const updateOrder = useCallback((order: Order) => setOrders((list) => [order, ...list.filter((o) => o.order_id !== order.order_id)]), []);
+  // Live tracking sends the order without the shares, so keep the ones already here.
+  const updateOrder = useCallback((order: Order) => setOrders((list) => [{ ...list.find((o) => o.order_id === order.order_id), ...order }, ...list.filter((o) => o.order_id !== order.order_id)]), []);
 
   const leave = () => { setEditing(false); hidePanel(); setAsk(''); setCart(null); setOrders([]); takeGroup(null); setNews([]); setUser(null); };
 
@@ -103,7 +104,7 @@ export function App() {
         </button>
       </header>
       <Chat key={chatKey} covered={covers} ask={ask} onAsked={asked} edits={edits} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => { forgetChat(user); setNews([]); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
-      <SidePanel open={panel} covers={covers} onClose={hidePanel} onCheckout={() => { if (covers) hidePanel(); setAsk('Check out'); }} cart={cart} setCart={(c) => { setCart(c); setEdits((n) => n + 1); }} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
+      <SidePanel open={panel} covers={covers} onClose={hidePanel} onCheckout={() => { if (covers) hidePanel(); setAsk('Check out'); }} cart={cart} setCart={(c) => { setCart(c); setEdits((n) => n + 1); if (group) checkGroup(); }} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
       {editing && (
         <ProfileDialog user={user} onClose={() => setEditing(false)}
           onSaved={(u) => { setUser(u); setEditing(false); }}

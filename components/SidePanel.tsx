@@ -5,6 +5,8 @@ import { portions, split } from '@/lib/split';
 import { api, rupees, type Cart, type Group, type Order } from './api';
 import { Mark, Route } from './Route';
 
+const owed = (shares: { name: string; amount: number }[]) => shares.map((s) => `${s.name} ${rupees(s.amount)}`).join(', ');
+
 export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) => void }) {
   const [error, setError] = useState('');
   const moving = !['DELIVERED', 'CANCELLED'].includes(order.status);
@@ -13,7 +15,7 @@ export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) 
       <div className="row"><b>{order.restaurant.name}</b><span>{rupees(order.total)}</span></div>
       <p className="hint">{order.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')}</p>
       {order.status === 'CANCELLED' ? <p>Cancelled</p> : (
-        <Route status={order.status} />
+        <>{order.shares && <p>{owed(order.shares)}</p>}<Route status={order.status} /></>
       )}
       {moving && <p className="hint">About {order.minutes_left} min to {order.deliver_to}. This demo runs faster than real time.</p>}
       {order.can_cancel && <button className="quiet" onClick={() => api<Order>(`/api/orders/${order.order_id}/cancel`, 'POST').then(onOrder).catch((e) => setError(e.message))}>Cancel order</button>}
@@ -109,7 +111,7 @@ export function Friends({ group, onGroup }: { group: Group | null; onGroup: (ope
   return (
     <section className="friends">
       <b>{group.friends.length ? `With ${group.friends.join(', ')}` : 'Waiting for friends to join'}</b>
-      {group.friends.length > 0 && <p>{split(group.items, 'You').map((s) => `${s.name} ${rupees(s.amount)}`).join(', ')}</p>}
+      {group.friends.length > 0 && <p>{owed(split(group.items, 'You'))}</p>}
       <p className="hint">They add dishes from this restaurant. Everyone’s allergies apply to the whole order.</p>
       <div className="ideas"><button className="yes" onClick={share}>Share the link</button><button onClick={() => onGroup(false).catch((e) => setNote(e.message))}>{group.friends.length ? 'Order without friends' : 'Stop'}</button></div>
       {note && <p className="hint" role="status">{note}</p>}
