@@ -4,9 +4,9 @@ Order food by asking. Genie finds a dish, checks it against your diet, allergies
 
 Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy Genie)**.
 
-- **Live app:** LIVE_URL (press **Try it as a guest**, no sign-up needed)
-- **MCP server:** `LIVE_URL/mcp`
-- **Run the evals yourself:** `LIVE_URL/evals`
+- **Live app:** https://twiggy-genie-theta-six.vercel.app (press **Try it as a guest**, no sign-up needed)
+- **MCP server:** `https://twiggy-genie-theta-six.vercel.app/mcp`
+- **Run the evals yourself:** `https://twiggy-genie-theta-six.vercel.app/evals`
 - **Design and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## What is built
@@ -32,7 +32,7 @@ Get a token in either way:
 2. Or create a fresh test user:
 
 ```bash
-curl -X POST LIVE_URL/api/eval/token -H 'content-type: application/json' \
+curl -X POST https://twiggy-genie-theta-six.vercel.app/api/eval/token -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # {"token":"twg_..."}
 ```
@@ -40,20 +40,20 @@ curl -X POST LIVE_URL/api/eval/token -H 'content-type: application/json' \
 Then try it with MCP Inspector:
 
 ```bash
-npx @modelcontextprotocol/inspector --cli LIVE_URL/mcp --transport http \
+npx @modelcontextprotocol/inspector --cli https://twiggy-genie-theta-six.vercel.app/mcp --transport http \
   --header "Authorization: Bearer twg_..." --method tools/list
 ```
 
 Or add it to Cursor (`~/.cursor/mcp.json`):
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "LIVE_URL/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-genie-theta-six.vercel.app/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
 ```
 
 Or add it to Claude Desktop (`claude_desktop_config.json`):
 
 ```json
-{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "LIVE_URL/mcp", "--header", "Authorization:${AUTH}"], "env": { "AUTH": "Bearer twg_..." } } } }
+{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "https://twiggy-genie-theta-six.vercel.app/mcp", "--header", "Authorization:${AUTH}"], "env": { "AUTH": "Bearer twg_..." } } } }
 ```
 
 Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
