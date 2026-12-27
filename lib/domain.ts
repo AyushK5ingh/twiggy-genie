@@ -106,6 +106,7 @@ const FOOD_WORDS = Object.keys(SYNONYMS).filter((w) => !['nut'].includes(w)).con
 const FOOD = `(${FOOD_WORDS})(?:e?s)?`;
 const AVOID = new RegExp(`\\b(?:no|without|avoid|allergic to|allergy to|can'?t (?:eat|have)|cannot (?:eat|have)|don'?t (?:eat|have)|bina)\\s+(?:any\\s+)?${FOOD}(?:\\s*(?:,|or|and|&)\\s*(?:no\\s+)?${FOOD})*`, 'gi');
 const FREE = new RegExp(`\\b${FOOD}[- ](?:free|allergy|allergic)\\b`, 'gi');
+const HINDI_NO = new RegExp(`\\b${FOOD}\\s+(?:nahi|nahin|mat|ke bina|se allergy)\\b`, 'gi');
 const FINE = new RegExp(`\\b${FOOD}\\s+(?:is|are)\\s+(?:fine|ok|okay|allowed)\\b`, 'gi');
 
 function foodsIn(text: string): string[] {
@@ -123,6 +124,7 @@ export function statedConstraints(userMessages: string[]): Partial<Constraints> 
   for (const text of userMessages) {
     for (const m of text.matchAll(AVOID)) foodsIn(m[0]).forEach((a) => allergens.add(a));
     for (const m of text.matchAll(FREE)) foodsIn(m[0]).forEach((a) => allergens.add(a));
+    for (const m of text.matchAll(HINDI_NO)) foodsIn(m[0]).forEach((a) => allergens.add(a));
     for (const m of text.matchAll(FINE)) foodsIn(m[0]).forEach((a) => allergens.delete(a));
     const self = text.match(/\b(?:i am|i'm|im|i eat|main|mai|we are|we're)\s+(?:a\s+|only\s+|pure\s+|strict(?:ly)?\s+)*(vegetarian|veg|vegan|jain|eggetarian)\b/i)?.[1]?.toLowerCase();
     if (self === 'jain') raise('jain');

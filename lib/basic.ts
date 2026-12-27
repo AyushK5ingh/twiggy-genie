@@ -21,11 +21,11 @@ export function parseRequest(text: string) {
   const people = t.match(/\bfor (two|three|four|five|six|\d{1,2})\b(?!\s*(?:rs|rupees|min))/)?.[1];
   const count = t.match(/\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|dozen)\s+(?!min|rupee|rs)([a-z]+)/)?.[1];
   const n = (w?: string) => (w ? NUMBER[w] ?? Number(w) : undefined);
-  const withoutAvoided = t.replace(/\b(?:no|without|allergic to|avoid)\s+(?:any\s+)?[a-z]+/g, ' ').replace(/\b[a-z]+[- ]free\b/g, ' ');
+  const withoutAvoided = t.replace(/\b(?:no|without|allergic to|avoid)\s+(?:any\s+)?[a-z]+/g, ' ').replace(/\b[a-z]+[- ]free\b/g, ' ').replace(/\b[a-z]+ (?:nahi|nahin|mat)\b/g, ' ');
   const query = withoutAvoided.split(/[^a-z]+/).filter((w) => DISHES.includes(w) || DISHES.includes(w.replace(/s$/, ''))).join(' ');
   return {
     query: query || undefined, cuisine: CUISINES.find(([re]) => re.test(withoutAvoided))?.[1], max_price, max_eta_minutes,
-    min_spice: /\bspicy\b|\bteekha\b|\bhot\b/.test(t) && !/less spicy|not (?:too )?spicy/.test(t) ? 3 : undefined,
+    min_spice: /\bspicy\b|\bteekha\b|\bmirch|\bhot\b/.test(t) && !/less spicy|not (?:too )?spicy/.test(t) ? 3 : undefined,
     max_spice: /\bmild\b|less spicy|not (?:too )?spicy|\blight\b/.test(t) ? 2 : undefined,
     quantity: n(people) ?? n(count) ?? 1,
   };
@@ -53,6 +53,17 @@ export async function basicReply(history: History, call: Call): Promise<string> 
     if (order.error?.code === 'SECOND_CONFIRMATION_REQUIRED') return `Just checking again: ${order.error.reasons.join(' ')} Do you still want to order? Reply **yes** to go ahead.`;
     if (order.error) return `I couldn't place it. ${order.error.message}`;
     return `Order **${order.order_id}** is placed with ${order.restaurant.name}. It should arrive in about ${order.eta_minutes} minutes.`;
+  }
+  // "Yes" to the alternative we suggested in the last reply.
+  const offer = lastReply.match(/closest safe option is \*\*(.+?)\*\* from \*\*(.+?)\*\*/);
+  if (offer && !last && isAffirmative(text)) {
+    const asked = history.slice(0, -1).findLast((m) => m.role === 'user')?.text ?? '';
+    const again = await call('search_restaurants', { query: `${offer[1]} ${offer[2]}`, limit: 1 });
+    const dish = again.restaurants?.[0]?.matching_dishes.find((d: any) => d.name === offer[1]);
+    if (dish) {
+      const added = await call('add_to_cart', { dish_id: dish.dish_id, quantity: parseRequest(asked).quantity });
+      return added.error ? added.error.message : previewText(await call('preview_order', {}));
+    }
   }
   if (/\b(track|where is|where's|status|kahan)\b/.test(t)) {
     const o = await call('track_order', {});
@@ -86,7 +97,11 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   if (found.error) return found.error.message;
   const options = (found.restaurants ?? []).flatMap((r: any) => r.matching_dishes.map((d: any) => ({ ...d, r }))).filter((d: any) => d.dish_id !== last?.dish_id);
   const why = found.excluded_for_safety;
-  if (!options.length || (found.match === 'partial' && why.allergen + why.diet === 0 && !f.query)) {
+  if (options.length && found.match === 'partial') {
+    const d = options[0];
+    return `I couldn't find ${filters.query ?? 'that'} in ${found.city}. The closest safe option is **${d.name}** from **${d.r.name}** for ${rupees(d.price)}, about ${d.eta_minutes} minutes away. Would you like that instead?`;
+  }
+  if (!options.length) {
     const reason = why.examples?.[0];
     return `I couldn't find a safe match${reason ? `: ${reason.dish} ${reason.reason}` : ''}. Would you like something else, such as a different dish or a higher budget?`;
   }
@@ -94,6 +109,6 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   if (swap) await call('add_to_cart', { dish_id: last.dish_id, quantity: 0, mode: 'set' });
   const added = await call('add_to_cart', { dish_id: pick.dish_id, quantity, mode: 'set', replace_cart: true });
   if (added.error) return added.error.message;
-  const skipped = why.allergen ? `I left out ${why.allergen} dish${why.allergen > 1 ? 'es' : ''} that ${why.examples[0]?.reason ?? 'are not safe for you'}.\n\n` : '';
+  const skipped = why.allergen ? `I left out ${why.allergen} dish${why.allergen > 1 ? 'es' : ''} because of your allergies.\n\n` : '';
   return skipped + previewText(await call('preview_order', {}));
 }

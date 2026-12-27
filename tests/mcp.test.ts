@@ -40,7 +40,7 @@ async function connect(profile: Json) {
 
 const veg = { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 5000 };
 let sql: Awaited<ReturnType<typeof db>>;
-beforeAll(async () => { sql = await db(); });
+beforeAll(async () => { sql = await db(); await sql`delete from rate_limits where key like 'eval:%'`; });
 afterAll(async () => { await sql.end(); });
 
 describe('MCP contract', () => {
@@ -163,6 +163,18 @@ describe('guardrails', () => {
     }
   });
 
+  it('matches dish names before restaurant names', async () => {
+    const { call } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    // Bengaluru has a "Biryani Express" but no biryani on any menu.
+    expect(await call('search_restaurants', { query: 'biryani' })).toMatchObject({ match: 'none', restaurants: [] });
+    const mumbai = await connect({ diet: 'nonveg', allergens: [], city: 'Mumbai' });
+    const r = await mumbai.call('search_restaurants', { query: 'biryani', limit: 20 });
+    expect(r.restaurants.length).toBeGreaterThan(0);
+    for (const d of r.restaurants.flatMap((x: Json) => x.matching_dishes)) expect(d.name).toMatch(/biryani/i);
+    const [place] = await sql`select id, name from restaurants where city='Bengaluru' and is_open limit 1`;
+    expect((await call('search_restaurants', { query: place.name })).restaurants[0].restaurant_id).toBe(place.id);
+  });
+
   it('rechecks the cart when the profile changes after adding a dish', async () => {
     const { call, token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
     await call('add_to_cart', { dish_id: await find(`r.city='Bengaluru' and r.is_open and d.veg_type='nonveg'`) });
@@ -187,8 +199,20 @@ describe('Genie without a model', () => {
     expect((await call('track_order')).items[0]).toMatchObject({ quantity: 2 });
   });
 
+  it('offers the closest dish and waits when the city does not sell it', async () => {
+    const { call, token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Delhi' });
+    const chat = [msg('user', 'chicken biryani for two')];
+    const first = await say(t, chat);
+    expect(first.text).toMatch(/couldn't find chicken biryani in Delhi.*instead\?/);
+    expect((await call('view_cart')).items).toEqual([]);
+    chat.push(msg('assistant', first.text), msg('user', 'yes'));
+    expect((await say(t, chat)).text).toMatch(/Shall I place it/);
+    expect((await call('view_cart')).items[0].quantity).toBe(2);
+    expect((await call('track_order')).error.code).toBe('NO_ORDERS');
+  });
+
   it('asks twice for a big order', async () => {
-    const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Pune', budget: 400 });
+    const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Mumbai', budget: 400 });
     const chat = [msg('user', 'order 10 paneer biryanis for the office')];
     for (const expected of [/yes/i, /again/i, /is placed/]) {
       expect((await call('track_order')).error?.code).toBe('NO_ORDERS');

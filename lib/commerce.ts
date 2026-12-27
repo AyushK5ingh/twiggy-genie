@@ -67,9 +67,12 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
   for (const d of dishes) {
     const r = restaurants.get(d.restaurant_id)!;
     const name = new Set(words(d.name));
-    const place = new Set(words(`${r.name} ${r.cuisine}`));
-    const score = wanted.length ? wanted.filter((w) => name.has(w) || place.has(w)).length / wanted.length : 1;
-    if (score === 0) continue;
+    // "biryani" must not match every dish at "Biryani Express", so a restaurant's name counts only when it is given in full.
+    const title = words(r.name).filter((w) => !/^\d+$/.test(w));
+    const place = new Set([...words(r.cuisine), ...(title.every((w) => wanted.includes(w)) ? words(r.name) : [])]);
+    const anywhere = wanted.length ? wanted.filter((w) => name.has(w) || place.has(w)).length / wanted.length : 1;
+    if (anywhere === 0) continue;
+    const score = anywhere + (wanted.length && wanted.every((w) => name.has(w)) ? 1 : 0);
     if (f.cuisine && !r.cuisine.toLowerCase().includes(f.cuisine.trim().toLowerCase())) continue;
     const eta = d.prep_minutes + travelMinutes(r, ctx.user);
     if (f.veg_only && d.veg_type !== 'veg') continue;
@@ -107,7 +110,7 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
   return {
     city: ctx.user.city,
     applied_limits: { diet: c.diet, allergens: c.allergens },
-    match: (!wanted.length ? 'all' : best === 1 ? 'full' : hits.length ? 'partial' : 'none') as 'all' | 'full' | 'partial' | 'none',
+    match: (!wanted.length ? 'all' : best >= 1 ? 'full' : hits.length ? 'partial' : 'none') as 'all' | 'full' | 'partial' | 'none',
     total_matching_dishes: safe.length,
     restaurants: [...grouped.values()].slice(0, limit).map((list) => {
       const r = list[0].r;
@@ -120,7 +123,10 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
     }),
     excluded_for_safety: excluded,
     closed_restaurants_hidden: closed > 0,
-    warnings: allergenWarnings(c),
+    warnings: [
+      ...(wanted.length && best < 1 ? [`Nothing in ${ctx.user.city} fully matches "${f.query}" with these filters.${hits.length ? ' These are only partial matches, so ask the user before adding one.' : ''}`] : []),
+      ...allergenWarnings(c),
+    ],
   };
 }
 

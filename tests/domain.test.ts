@@ -44,6 +44,7 @@ describe('what the user says', () => {
     expect(statedConstraints(['chinese food, I am allergic to soy'])).toEqual({ diet: undefined, allergens: ['soy'] });
     expect(statedConstraints(['jain food, gluten free'])).toEqual({ diet: 'jain', allergens: ['gluten'] });
     expect(statedConstraints(['no dairy or eggs']).allergens).toEqual(['dairy', 'egg']);
+    expect(statedConstraints(['kuch teekha chahiye, peanut nahi']).allergens).toEqual(['peanut']);
     expect(statedConstraints(["I'm vegan"])).toEqual({ diet: 'veg', allergens: ['dairy', 'egg'] });
   });
   it('does not invent limits', () => {
