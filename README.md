@@ -9,7 +9,14 @@ Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy 
 - **Run the evals yourself:** `https://twiggy-genie-theta-six.vercel.app/evals`
 - **Design and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
-## What is built
+## Test logins
+
+- **Web:** press **Try it as a guest**. Every press makes a new, separate account (vegetarian, peanut allergy, Bengaluru, ₹500 budget). You can also sign up with any email. No email is sent.
+- **MCP and API:** `POST /api/eval/token` makes a fresh user with any profile, as shown below.
+
+## Feature status
+
+Everything in this table is built and running on the live site.
 
 | Requirement | Where |
 |---|---|
@@ -22,7 +29,17 @@ Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy 
 | G1 Streaming and tool trace | Tap a step in the chat to see its input and output |
 | G2 "My usual" | Taken from real past orders, not from the model's memory |
 | G3 Live tracking | Server-sent events, pushed into the chat |
-| Bonus | Voice in and out, Hinglish, suggestions by time of day |
+| Bonus: group orders | Friends add dishes from a shared link, no account needed: `lib/group.ts`, `components/GroupPage.tsx` |
+| Bonus: voice, Hinglish, time of day | Voice in and out where the browser supports it, Hinglish requests, suggestions by time of day |
+
+## Order with friends
+
+Ask for a dish, then press **Order with friends** and share the link. A friend opens it, gives a name, diet and allergies, and adds dishes from the same restaurant.
+
+- Everyone's allergies apply to the whole order, in the chat and for MCP clients too. If a dish already in the cart is unsafe for a new friend, the order is refused until it is removed.
+- Friends cannot see your address or anyone else's allergies. They can remove only what they added.
+- Only you can place the order. If a friend changes the cart after the preview, Genie has to show it again.
+- A link works for 3 hours or until you order, for up to 10 friends.
 
 ## Use it from Claude, Cursor or MCP Inspector
 
@@ -97,7 +114,7 @@ The free limits ran out during the run, so the score mixes two things:
 - **An AI model answered 16 tasks and passed 13.** All three failures (#7, #9 and #23) were the same mistake: a Groq model asked which dish or cuisine the user wanted, when "jain food, gluten free" was enough to search.
 - **Basic mode answered the other 15 and passed all of them.** This is also why the median time is so low.
 
-After this run the instructions were changed to give those requests as examples. Code now also shows the order if a model forgets to. The table is from before that change. You can run it again on the `/evals` page.
+After this run two things changed. The instructions now give those requests as examples. If a model still asks when the request has enough to search for, code tells it once to search first. The table is from before those changes. You can run it again on the `/evals` page.
 
 ## Run it locally
 
@@ -133,6 +150,6 @@ When one hits its limit, the next one takes over in the middle of the task. When
 - Other MCP clients decide for themselves when their user said yes. Our server still demands a preview, an unused confirmation id and an unchanged cart. In Genie, code also checks the user's own message.
 - `is_open` decides whether a restaurant takes orders. `open_hours` is shown but not enforced.
 
-## How AI was used
+## AI usage log
 
 Claude Code wrote most of the code from the brief, along with the tests and these documents. The commits say so. The dataset is AccioJob's.

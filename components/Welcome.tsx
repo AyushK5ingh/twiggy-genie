@@ -3,6 +3,25 @@
 import { useState } from 'react';
 import { api, type Profile } from './api';
 import { fieldsFrom, ProfileFields, toBody } from './ProfileFields';
+import { Mark, Route } from './Route';
+
+/** One real order from the demo menu, played once. */
+function Demo() {
+  return (
+    <figure className="demo" aria-label="Example: Genie turns a sentence into a safe order">
+      <div className="bubble ask">Kuch teekha chahiye, ₹300 ke andar. No peanuts.</div>
+      <p className="did"><span className="dot ok" />Searched 20 restaurants</p>
+      <p className="did"><span className="dot ok" />Left out every dish with peanuts</p>
+      <div className="slip">
+        <header><b>Sweet Corner 85</b><span>23 min</span></header>
+        <ul className="lines"><li><Mark type="veg" /><span className="name">1 × Mysore Masala Dosa</span><span>₹272</span></li></ul>
+        <p className="hint">Place this order?</p>
+      </div>
+      <div className="bubble ask yes-said">Haan</div>
+      <div className="slip track"><Route status="OUT_FOR_DELIVERY" /></div>
+    </figure>
+  );
+}
 
 export function Welcome({ onReady }: { onReady: (u: Profile) => void }) {
   const [mode, setMode] = useState<'start' | 'login' | 'signup'>('start');
@@ -22,14 +41,13 @@ export function Welcome({ onReady }: { onReady: (u: Profile) => void }) {
       <section className="pitch">
         <span className="brand">Twiggy <b>Genie</b></span>
         <h1>Say what you feel like eating.</h1>
-        <p className="sample">“Something spicy under ₹300 in 30 minutes, no peanuts, I’m vegetarian.”</p>
-        <p>Genie finds it, checks it against your diet and allergies, and waits for your yes before ordering.</p>
+        <p>Genie finds it, checks it against your diet, allergies and budget, and orders only after your yes. Friends can add their dishes from a link.</p>
       </section>
       <section className="card entry">
         {mode === 'start' ? (
           <>
             <button className="primary" disabled={busy} onClick={() => go('/api/auth/demo')}>{busy ? 'Setting up…' : 'Try it as a guest'}</button>
-            <p className="hint">Starts a private demo account: vegetarian, peanut allergy, Bengaluru.</p>
+            <p className="hint">Starts a private demo account: vegetarian, peanut allergy, Bengaluru. The restaurants are made up, and nothing is charged or delivered.</p>
             <button className="quiet" onClick={() => setMode('signup')}>Create an account</button>
             <button className="quiet" onClick={() => setMode('login')}>Log in</button>
           </>
@@ -45,6 +63,8 @@ export function Welcome({ onReady }: { onReady: (u: Profile) => void }) {
         )}
         {error && <p className="error" role="alert">{error}</p>}
       </section>
+      <Demo />
+      <p className="more"><a href="/evals">Run the evals</a><a href="https://github.com/AyushK5ingh/twiggy-genie">Source code</a></p>
     </main>
   );
 }

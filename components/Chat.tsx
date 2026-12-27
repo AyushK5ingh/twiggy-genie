@@ -4,17 +4,20 @@ import { modelLabel } from '@/lib/model-label';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { rupees, type Order, type Profile } from './api';
-import { STAGES } from './SidePanel';
+import { rupees, type Group, type Order, type Profile } from './api';
+import { Mark, Route } from './Route';
+import { Friends } from './SidePanel';
 
 type Any = Record<string, any>;
 
 /** Only bold and lists, so nothing in a reply can become markup. */
-function Rich({ text }: { text: string }) {
+function Rich({ text, short }: { text: string; short?: boolean }) {
   const inline = (s: string): ReactNode[] => s.split(/\*\*(.+?)\*\*/g).map((t, i) => (i % 2 ? <b key={i}>{t}</b> : <Fragment key={i}>{t}</Fragment>));
-  return text.trim().split(/\n{2,}/).map((block, i) => {
+  // The order card already shows the dishes and total, so do not repeat them.
+  const shown = short ? text.split('\n').filter((l) => !/^\s*(here'?s your order|\*\*total)/i.test(l)).join('\n') : text;
+  return shown.trim().split(/\n{2,}/).map((block, i) => {
     const lines = block.split('\n');
-    const items = lines.filter((l) => /^\s*[-*•]\s+/.test(l));
+    const items = short ? [] : lines.filter((l) => /^\s*[-*•]\s+/.test(l));
     const prose = lines.filter((l) => !/^\s*[-*•]\s+/.test(l));
     return (
       <Fragment key={i}>
@@ -53,6 +56,18 @@ function ToolStep({ part }: { part: Any }) {
   );
 }
 
+/** The order as Genie will place it. Built from the tool result, so it is always exact, whatever the model writes. */
+function OrderCard({ order, user }: { order: Any; user: Profile }) {
+  return (
+    <article className="slip" aria-label="Order to confirm">
+      <header><b>{order.restaurant.name}</b><span>{order.eta_minutes} min</span></header>
+      <ul className="lines">{order.items.map((i: Any) => <li key={i.dish_id}><Mark type={i.veg_type} /><span className="name">{i.quantity} × {i.name}</span><span>{rupees(i.line_total)}</span></li>)}</ul>
+      <div className="row total"><b>Total</b><b>{rupees(order.total)}</b></div>
+      <p className="hint">To {order.deliver_to}. Checked: {[user.diet === 'nonveg' ? 'non-veg' : user.diet, ...user.allergens.map((a) => `no ${a.replace('_', ' ')}`)].join(', ')}.</p>
+    </article>
+  );
+}
+
 function ideas(user: Profile): string[] {
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
   const byTime = h >= 5 && h < 11 ? 'Dosa for breakfast, quick delivery' : h < 16 && h >= 11 ? 'A light lunch under ₹300' : h < 19 && h >= 16 ? 'Something to snack on with chai' : 'Dinner for two under ₹600';
@@ -76,7 +91,7 @@ function useVoice(onText: (t: string) => void) {
   return { supported: Boolean(Speech), listening, toggle };
 }
 
-export function Chat({ user, onChange, live, onOrder, onNew }: { user: Profile; onChange: () => Promise<void>; live?: Order; onOrder: (o: Order) => void; onNew: () => void }) {
+export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup }: { news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<void>; live?: Order; onOrder: (o: Order) => void; onNew: () => void }) {
   const [input, setInput] = useState('');
   const [speak, setSpeak] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -102,7 +117,13 @@ export function Chat({ user, onChange, live, onOrder, onNew }: { user: Profile; 
   const voice = useVoice((t) => send(t));
 
   useEffect(() => setMounted(true), []);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [messages, updates, status]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [messages, updates, status, live?.status]);
+
+  const told = useRef(news.length);
+  useEffect(() => {
+    if (news.length > told.current) { const fresh = news.slice(told.current); setUpdates((u) => [...u, ...fresh.map((text) => ({ after: count.current, text }))]); }
+    told.current = news.length;
+  }, [news]);
 
   // Live tracking: each new stage is pushed into the chat.
   const liveId = live?.order_id;
@@ -126,6 +147,8 @@ export function Chat({ user, onChange, live, onOrder, onNew }: { user: Profile; 
   const last = messages.at(-1) as Any | undefined;
   const awaitingYes = !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
     && !last.parts.some((p: Any) => p.toolName === 'place_order' && p.output?.order_id);
+  // A friend added something after the order was shown, so it has to be shown again before a yes can count.
+  const outdated = updates.some((u) => u.after === messages.length && u.text.includes(' added '));
   const model = last?.parts?.find((p: Any) => p.type === 'data-model')?.data.model as string | undefined;
   const updatesAt = (i: number) => updates.filter((u) => u.after === i).map((u, k) => <p key={`${i}-${k}`} className="update" role="status">{u.text}</p>);
 
@@ -143,21 +166,26 @@ export function Chat({ user, onChange, live, onOrder, onNew }: { user: Profile; 
           <Fragment key={m.id}>
             {updatesAt(i)}
             <div className={`msg ${m.role}`}>
-              {(m.parts as Any[]).map((p, j) => (p.type === 'text' ? (p.text.trim() ? <div key={j} className="bubble"><Rich text={p.text} /></div> : null) : p.type === 'dynamic-tool' ? <ToolStep key={j} part={p} /> : null))}
+              {(m.parts as Any[]).map((p, j) => {
+                const card = (m.parts as Any[]).findLastIndex((x) => x.toolName === 'preview_order' && x.output?.confirmation_id);
+                if (p.type === 'text') return p.text.trim() ? <div key={j} className="bubble"><Rich text={p.text} short={card >= 0 && card < j} /></div> : null;
+                return p.type === 'dynamic-tool' ? <Fragment key={j}><ToolStep part={p} />{j === card && <OrderCard order={p.output} user={user} />}</Fragment> : null;
+              })}
             </div>
           </Fragment>
         ))}
         {updatesAt(messages.length)}
         {status === 'submitted' && <p className="thinking">Genie is thinking…</p>}
         {error && <p className="error" role="alert">That didn’t go through. <button className="link" onClick={() => regenerate()}>Try again</button></p>}
-        {awaitingYes && <div className="ideas"><button className="yes" onClick={() => send('Yes')}>Yes</button><button onClick={() => send('No, show me something else')}>Something else</button></div>}
-        {live && <p className="live">Order {STAGES.find(([s]) => s === live.status)?.[1].toLowerCase()}, about {live.minutes_left} min left</p>}
+        {awaitingYes && <div className="ideas">{outdated ? <button className="yes" onClick={() => send('Check out')}>See the updated order</button> : <button className="yes" onClick={() => send('Yes')}>Yes</button>}<button onClick={() => send('No, show me something else')}>Something else</button></div>}
+        {awaitingYes && <Friends group={group} onGroup={onGroup} />}
+        {live && <section className="slip track" aria-label="Live order"><header><b>{live.restaurant.name}</b><span>{live.minutes_left} min left</span></header><Route status={live.status} /></section>}
         <div ref={end} />
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
         {mounted && voice.supported && <button type="button" className={voice.listening ? 'round on' : 'round'} onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop listening' : 'Speak your order'}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
-        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={voice.listening ? 'Listening…' : 'Masala dosa under ₹300'} aria-label="Message Genie" maxLength={1000} enterKeyHint="send" />
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={voice.listening ? 'Listening…' : 'Dosa under ₹300'} aria-label="Message Genie" maxLength={1000} enterKeyHint="send" />
         {busy ? <button type="button" className="send" onClick={() => stop()}>Stop</button> : <button className="send" disabled={!input.trim()}>Send</button>}
       </form>
       <div className="foot">

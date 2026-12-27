@@ -66,7 +66,29 @@ create table if not exists order_events (
 create table if not exists rate_limits (key text primary key, count int not null, resets_at timestamptz not null);
 `;
 
+// Added after the first release, so an existing database gets these without being seeded again.
+const GROUP_TABLES = `
+create table if not exists groups (
+  code text primary key, user_id uuid not null references users(id) on delete cascade, order_id text, closed boolean not null default false,
+  expires_at timestamptz not null, created_at timestamptz not null default now());
+create unique index if not exists groups_one_open on groups(user_id) where not closed;
+create table if not exists group_members (
+  id uuid primary key default gen_random_uuid(), code text not null references groups(code) on delete cascade, name text not null,
+  diet text not null check (diet in ('veg','jain','eggetarian','nonveg')), allergens jsonb not null default '[]', token_hash text not null unique,
+  joined_at timestamptz not null default now());
+create index if not exists group_members_code on group_members(code);
+create table if not exists group_picks (
+  member_id uuid not null references group_members(id) on delete cascade, dish_id text not null references dishes(id), quantity int not null,
+  primary key (member_id, dish_id));
+`;
+
 async function migrateAndSeed(sql: Sql) {
+  await seed(sql);
+  const [{ ok }] = await sql`select to_regclass('public.group_picks') is not null as ok`;
+  if (!ok) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(727001)`; await tx.unsafe(GROUP_TABLES); });
+}
+
+async function seed(sql: Sql) {
   const [{ ok }] = await sql`select to_regclass('public.rate_limits') is not null as ok`;
   if (ok) {
     const [{ n }] = await sql`select count(*)::int as n from dishes`;

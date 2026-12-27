@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
-import { basicReply, previewText, type History } from './basic';
+import { basicReply, hasDetail, previewText, type History } from './basic';
 import { pendingConfirmation, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
 import { isAffirmative, statedConstraints } from './domain';
@@ -62,6 +62,7 @@ function describeState(user: User, state: { cart: Awaited<ReturnType<typeof view
   return [
     `Now: ${time} in India.`,
     `User: ${JSON.stringify({ name: user.name, diet: user.diet, allergies: user.allergens, address: user.address, budget: user.budget })}`,
+    user.group_allergens?.length ? `This is a group order. These allergies of friends also apply to the whole cart: ${user.group_allergens.join(', ')}.` : '',
     `Cart: ${cart.items.length ? JSON.stringify({ restaurant: cart.restaurant?.name, items: cart.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity, price: i.unit_price, spice: i.spice_level })), total: cart.total }) : 'empty'}`,
     pending && cart.items.length ? `Preview already shown: confirmation_id ${pending.confirmation_id}, total ₹${pending.total}${pending.asked_again ? '. The second confirmation was already asked for, so use acknowledge_over_limit=true if they say yes' : ''}.` : 'No preview is waiting.',
     saidYes && pending && cart.items.length ? 'The latest message is a clear yes. Call place_order now.' : '',
@@ -133,6 +134,8 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
 
       let used = '';
       let reply = '';
+      // Models sometimes ask "which dish?" when the request already says enough. Hold the first reply back, and push once for a search.
+      let mayPush = !saidYes && hasDetail(latest);
       const deadline = Date.now() + MODEL_BUDGET_MS;
       const failed = new Set<string>(); // a rest can end mid-turn, so do not go back to a model that already failed
       for (let step = 0; step < MAX_STEPS; ) {
@@ -140,12 +143,17 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
         const left = deadline - Date.now();
         if (!next || left < 1000) break;
         let wrote = false;
+        let held = '';
         try {
           const result = streamText({ model: next.model, instructions, messages, tools, maxRetries: 0, temperature: 0.2, abortSignal: AbortSignal.timeout(Math.min(30_000, left)), onError: () => {} });
           let asked = false;
           for await (const part of result.stream) {
             if (part.type === 'error') throw part.error;
-            if (part.type === 'text-delta' && part.text) { wrote = true; reply += part.text; yield { type: 'text', delta: part.text }; }
+            if (part.type === 'text-delta' && part.text) {
+              wrote = true;
+              if (mayPush && !toolCalls) held += part.text;
+              else { reply += part.text; yield { type: 'text', delta: part.text }; }
+            }
             if (part.type === 'tool-call') asked = true;
             while (queue.length) yield queue.shift()!;
           }
@@ -155,6 +163,13 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
           usage.output += final.usage.outputTokens ?? 0;
           if (!asked && !wrote) throw new Error('The model returned an empty reply');
           used = next.id;
+          if (!asked && held && mayPush) {
+            mayPush = false;
+            messages.push({ role: 'assistant', content: held }, { role: 'user', content: '(Note from the app, not the user: if my last message asks for food, it already has enough detail. Do not ask. Call search_restaurants now, without a query if I named no dish, then add the best match and preview it. If it was not about food, just answer it again.)' });
+            step++;
+            continue;
+          }
+          if (held) { reply += held; yield { type: 'text', delta: held }; mayPush = false; }
           if (!asked) {
             // Small models sometimes prepare an order and then forget to show it. A yes must always answer an order the user saw.
             if (preview && !reply.replace(/,/g, '').includes(String(preview.total))) yield { type: 'text', delta: `\n\n${previewText(preview)}` };

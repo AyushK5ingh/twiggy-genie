@@ -1,0 +1,140 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { z } from 'zod';
+import type { User } from './auth';
+import { addToCart, getMenu, listOrders, viewCart } from './commerce';
+import { db } from './db';
+import { DIETS, normalizeAllergens, type Diet } from './domain';
+import { AppError } from './errors';
+
+/**
+ * Group orders. Friends open a link, say what they cannot eat, and add dishes to the host's cart.
+ * Everyone's allergies apply to the whole order. A friend's diet applies to what that friend adds.
+ * Only the host can place the order, and friends never see the host's address or anyone's allergies.
+ */
+const MAX_FRIENDS = 10;
+const HOURS = 3;
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+
+export const JoinInput = z.object({
+  // Letters, numbers and simple marks only: a name is shown to other people.
+  name: z.string().transform((s) => s.replace(/[^\p{L}\p{M}\p{N} .'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 24)).pipe(z.string().min(1, 'Enter your name')),
+  diet: z.enum(DIETS).default('nonveg'),
+  allergens: z.array(z.string().max(40)).max(20).default([]),
+});
+
+type Group = { code: string; user_id: string; order_id: string | null; closed: boolean; expired: boolean };
+type Member = { id: string; name: string; diet: Diet };
+
+export async function openGroup(user: User) {
+  const sql = await db();
+  await sql`update groups set closed=true where user_id=${user.id} and not closed and expires_at <= now()`;
+  await sql`insert into groups (code, user_id, expires_at) values (${randomBytes(9).toString('base64url')}, ${user.id}, now() + ${HOURS} * interval '1 hour')
+    on conflict (user_id) where not closed do nothing`;
+  return hostGroup(user);
+}
+
+export async function closeGroup(user: User) {
+  const sql = await db();
+  await sql`update groups set closed=true where user_id=${user.id} and not closed`;
+}
+
+async function picks(code: string, cart: Awaited<ReturnType<typeof viewCart>>) {
+  const sql = await db();
+  const rows = await sql<{ name: string; member_id: string; dish_id: string; quantity: number }[]>`
+    select m.name, m.id as member_id, p.dish_id, p.quantity from group_picks p join group_members m on m.id=p.member_id where m.code=${code} order by m.joined_at`;
+  // The host may have changed the cart since, so the cart always wins.
+  return cart.items.map((i) => ({
+    dish_id: i.dish_id, name: i.name, quantity: i.quantity, veg_type: i.veg_type, unit_price: i.unit_price,
+    added_by: rows.filter((r) => r.dish_id === i.dish_id).map((r) => ({ member_id: r.member_id, name: r.name, quantity: Math.min(r.quantity, i.quantity) })),
+  }));
+}
+
+export async function hostGroup(user: User) {
+  const sql = await db();
+  const [g] = await sql<{ code: string }[]>`select code from groups where user_id=${user.id} and not closed and expires_at > now()`;
+  if (!g) return null;
+  const members = await sql<{ name: string }[]>`select name from group_members where code=${g.code} order by joined_at`;
+  return { code: g.code, friends: members.map((m) => m.name), items: await picks(g.code, await viewCart({ user })) };
+}
+
+async function load(code: string, token: string | null) {
+  const sql = await db();
+  const [g] = await sql<Group[]>`select code, user_id, order_id, closed, expires_at <= now() as expired from groups where code=${code}`;
+  if (!g) throw new AppError('GROUP_NOT_FOUND', 'This group link does not exist. Ask your friend for a new one.', 404);
+  const [host] = await sql<User[]>`
+    select u.*, ${sql.unsafe(GROUP_ALLERGENS)} as group_allergens from users u where u.id=${g.user_id}`;
+  const [me] = token ? await sql<Member[]>`select id, name, diet from group_members where code=${code} and token_hash=${sha256(token)}` : [];
+  return { g, host, me: me as Member | undefined };
+}
+
+/** The allergies of every friend in the host's open group, without names. Used wherever a user is loaded. */
+export const GROUP_ALLERGENS = `coalesce((select jsonb_agg(distinct a) from groups g join group_members m on m.code = g.code, jsonb_array_elements_text(m.allergens) a
+  where g.user_id = u.id and not g.closed and g.expires_at > now()), '[]'::jsonb)`;
+
+const firstName = (host: User) => (host.name === 'Guest' ? 'Your friend' : host.name.split(' ')[0]);
+
+export async function friendView(code: string, token: string | null) {
+  const { g, host, me } = await load(code, token);
+  const sql = await db();
+  const friends = await sql<{ name: string }[]>`select name from group_members where code=${code} order by joined_at`;
+  const cart = await viewCart({ user: host });
+  const [order] = g.order_id ? (await listOrders({ user: host })).filter((o) => o.order_id === g.order_id) : [];
+  const open = !g.closed && !g.expired;
+  const menu = open && me && cart.restaurant ? await getMenu({ user: host, stated: { diet: me.diet } }, cart.restaurant.restaurant_id) : null;
+  const safe = menu?.dishes.filter((d) => d.safe_for_you) ?? [];
+  return {
+    host: firstName(host), open, me: me ? { id: me.id, name: me.name } : null,
+    friends: friends.map((m) => m.name),
+    restaurant: cart.restaurant?.name ?? null,
+    items: open ? await picks(code, cart) : [],
+    order: order ? { status: order.status, minutes_left: order.minutes_left, restaurant: order.restaurant.name } : null,
+    menu: safe.map((d) => ({ dish_id: d.dish_id, name: d.name, price: d.price, veg_type: d.veg_type, spice_level: d.spice_level })),
+    hidden: menu ? menu.dishes.length - safe.length : 0,
+  };
+}
+
+export async function joinGroup(code: string, input: unknown) {
+  const p = JoinInput.parse(input);
+  const { g } = await load(code, null);
+  if (g.closed || g.expired) throw new AppError('GROUP_CLOSED', 'This group order is closed.', 409);
+  const sql = await db();
+  const token = randomBytes(24).toString('base64url');
+  await sql.begin(async (tx) => {
+    await tx`select 1 from groups where code=${code} for update`;
+    const [{ n }] = await tx`select count(*)::int as n from group_members where code=${code}`;
+    if (n >= MAX_FRIENDS) throw new AppError('GROUP_FULL', `A group order can have up to ${MAX_FRIENDS} friends.`, 409);
+    await tx`insert into group_members (code, name, diet, allergens, token_hash) values (${code}, ${p.name}, ${p.diet}, ${tx.json(normalizeAllergens(p.allergens))}, ${sha256(token)})`;
+  });
+  return token;
+}
+
+/** Adds or removes one portion. A friend can only take back what they added themselves. */
+export async function friendChange(code: string, token: string | null, dishId: string, change: 1 | -1) {
+  const { g, host, me } = await load(code, token);
+  if (!me) throw new AppError('NOT_IN_GROUP', 'Join the group first.', 401);
+  if (g.closed || g.expired) throw new AppError('GROUP_CLOSED', 'This group order is closed.', 409);
+  const sql = await db();
+  const ctx = { user: host, stated: { diet: me.diet } };
+  const cart = await viewCart(ctx);
+  if (!cart.restaurant) throw new AppError('NO_RESTAURANT', `${firstName(host)} has not chosen a restaurant yet.`, 409);
+  if (change === 1) {
+    await addToCart(ctx, { dish_id: dishId, quantity: 1 });
+    await sql`insert into group_picks (member_id, dish_id, quantity) values (${me.id}, ${dishId}, 1)
+      on conflict (member_id, dish_id) do update set quantity = group_picks.quantity + 1`;
+  } else {
+    const [mine] = await sql`update group_picks set quantity = quantity - 1 where member_id=${me.id} and dish_id=${dishId} and quantity > 0 returning quantity`;
+    const line = cart.items.find((i) => i.dish_id === dishId);
+    if (!mine) throw new AppError('NOT_YOURS', 'You can only remove what you added.', 409);
+    if (line) await addToCart(ctx, { dish_id: dishId, quantity: line.quantity - 1, mode: 'set' });
+    await sql`delete from group_picks where member_id=${me.id} and quantity <= 0`;
+  }
+  return friendView(code, token);
+}
+
+const cookieName = (code: string) => `twiggy_group_${code}`;
+export const groupToken = (req: Request, code: string) => {
+  const found = (req.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(`${cookieName(code)}=`));
+  return found ? found.slice(cookieName(code).length + 1) : null;
+};
+export const groupCookie = (code: string, token: string) =>
+  `${cookieName(code)}=${token}; Path=/api/group/${code}; HttpOnly; SameSite=Lax; Max-Age=${HOURS * 3600}${process.env.NODE_ENV === 'production' && process.env.INSECURE_COOKIES !== '1' ? '; Secure' : ''}`;

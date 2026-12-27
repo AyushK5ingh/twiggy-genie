@@ -10,8 +10,8 @@ export const fieldsFrom = (u?: Profile): Fields => ({
 });
 export const toBody = (f: Fields) => ({ ...f, name: f.name || 'Guest', address: f.address || undefined, budget: f.budget ? Number(f.budget) : null });
 
-const DIETS = [['veg', 'Veg'], ['jain', 'Jain'], ['eggetarian', 'Eggetarian'], ['nonveg', 'Non-veg']];
-const ALLERGENS = [['peanut', 'Peanut'], ['tree_nut', 'Tree nuts'], ['dairy', 'Dairy'], ['gluten', 'Gluten'], ['soy', 'Soy'], ['egg', 'Egg'], ['shellfish', 'Shellfish']];
+export const DIETS = [['veg', 'Veg'], ['jain', 'Jain'], ['eggetarian', 'Eggetarian'], ['nonveg', 'Non-veg']];
+export const ALLERGENS = [['peanut', 'Peanut'], ['tree_nut', 'Tree nuts'], ['dairy', 'Dairy'], ['gluten', 'Gluten'], ['soy', 'Soy'], ['egg', 'Egg'], ['shellfish', 'Shellfish']];
 
 export function ProfileFields({ value: f, onChange }: { value: Fields; onChange: (f: Fields) => void }) {
   const set = (patch: Partial<Fields>) => onChange({ ...f, ...patch });
