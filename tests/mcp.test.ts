@@ -348,6 +348,43 @@ describe('group orders', () => {
     expect((await join('nope', { name: 'X' })).status).toBe(404);
   });
 
+  // Each race runs many times, with a slightly different delay, because a wrong order only shows up now and then.
+  const race = async (times: number, one: (delay: number) => Promise<string>) => {
+    const seen: Record<string, number> = {};
+    await sql`delete from rate_limits where key like 'eval:%' or key like '%join%'`;
+    for (let i = 0; i < times; i++) { const r = await one(i % 10); seen[r] = (seen[r] ?? 0) + 1; }
+    return seen;
+  };
+  const after = <T>(ms: number, work: () => Promise<T>) => new Promise((r) => setTimeout(r, ms)).then(work);
+
+  it("never orders a dish that breaks the allergy of a friend who got in", async () => {
+    const seen = await race(30, async (delay) => {
+      const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'paneer biryani');
+      const { confirmation_id } = await host.call('preview_order');
+      const [order, friend] = await Promise.all([
+        after(delay % 3, () => host.call('place_order', { confirmation_id })),
+        after(delay / 2, () => join(host.code, { name: 'Sam', diet: 'veg', allergens: ['dairy'] })),
+      ]);
+      return `${order.error?.code ?? 'ordered'}, ${friend.view.error?.code ?? 'joined'}`;
+    });
+    expect(Object.keys(seen).filter((k) => !['ordered, GROUP_CLOSED', 'CART_UNSAFE, joined'].includes(k)), JSON.stringify(seen)).toEqual([]);
+  }, 30_000);
+
+  it("never leaves a friend's dish behind in the next cart", async () => {
+    const seen = await race(30, async (delay) => {
+      const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+      const riya = await join(host.code, { name: 'Riya', diet: 'veg' });
+      const { confirmation_id } = await host.call('preview_order');
+      const [order, friend] = await Promise.all([
+        after(delay, () => host.call('place_order', { confirmation_id })),
+        change(host.code, riya.cookie, riya.view.menu[0].dish_id),
+      ]);
+      const left = (await host.call('view_cart')).items.length;
+      return `${order.error?.code ?? 'ordered'}, ${friend.error?.code ?? 'added'}, ${left} in the cart`;
+    });
+    expect(Object.keys(seen).filter((k) => !['ordered, GROUP_CLOSED, 0 in the cart', 'CART_CHANGED, added, 2 in the cart'].includes(k)), JSON.stringify(seen)).toEqual([]);
+  }, 30_000);
+
   it('counts every removal, and takes the friends out with their dishes', async () => {
     const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
     const [a, b] = [await join(host.code, { name: 'Asha', diet: 'nonveg' }), await join(host.code, { name: 'Ben', diet: 'nonveg' })];

@@ -10,10 +10,11 @@ Work here stays on the `next` branch. The submitted version is `main`, and nothi
   Verified: 51 tests, 46 of 46 basic evals, both browser walkthroughs. Fair score: on 90 phrases written by agents that had not seen the code, 73 were read exactly right, against 39 for the submitted version, and 11 missed an allergen, against 41. A few of those misses were fixed afterwards, so the score on new phrases is not known. Not verified: with a real AI model.
 - [x] **Keep a stated allergy with the cart.** It now survives "New chat", a page refresh, and ordering through Claude or Cursor. The cart shows "Nothing with dairy, as asked for this cart." It ends when the order is placed, the cart is emptied, or the user says it is fine. A friend's diet and allergies are never saved this way.
   Verified: 53 tests, 46 of 46 basic evals, both browser walkthroughs, and a database made by the submitted version upgraded with its cart intact. Not verified: with a real AI model, or in the real Claude and Cursor apps (tested with an MCP client).
+- [x] **Fix the group order races.** Joining, adding a dish and placing the order now lock the same rows, so a friend's allergy is always checked, or the friend is told that the group has closed.
+  Verified: over HTTP on a production build, unsafe orders went from 40 of 40 tries to 0, and lost dishes from 21 of 30 to 0. Both races are now tests that failed before the fix. 55 tests, 46 of 46 basic evals, both browser walkthroughs.
 
 ## Open, best first
 
-- [ ] **Group order race: a friend's allergy can arrive too late, and a friend's dish can land in the next cart** (bug, value 4 of 5, effort 2 of 5)
 - [ ] **Fix follow-up edits in basic mode, including the app's own 'Something else' button** (bug, value 5 of 5, effort 3 of 5)
 - [ ] **Four small web bugs: hidden share link, over-budget first idea, lost + taps, vague errors** (bug, value 4 of 5, effort 2 of 5)
 - [ ] **Keep the chat after a refresh, and let the phone cart check out and close with Back** (feature, value 5 of 5, effort 3 of 5)

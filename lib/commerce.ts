@@ -272,7 +272,8 @@ function assertOrderable(r: Restaurant, user: User) {
 
 export type AddInput = { dish_id: string; quantity?: number; mode?: 'add' | 'set'; replace_cart?: boolean; exclude_allergens?: string[] };
 
-export async function addToCart(ctx: Ctx, input: AddInput) {
+/** `friend` is set when a guest in a group order adds the dish. The dish and their name on it are saved together, or not at all. */
+export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string; code: string }) {
   const sql = await db();
   const { mode = 'add', quantity = 1 } = input;
   const userId = ctx.user.id;
@@ -283,6 +284,7 @@ export async function addToCart(ctx: Ctx, input: AddInput) {
     const tx = raw as unknown as Tx;
     await tx`insert into carts (user_id) values (${userId}) on conflict do nothing`;
     await tx`select 1 from carts where user_id=${userId} for update`;
+    if (friend) await assertGroupOpen(tx, friend.code);
     const [dish] = await tx<Dish[]>`select * from dishes where id=${input.dish_id.trim().toUpperCase()}`;
     if (!dish) throw new AppError('DISH_NOT_FOUND', `No dish has the id ${input.dish_id}.`, 404);
 
@@ -293,6 +295,7 @@ export async function addToCart(ctx: Ctx, input: AddInput) {
       assertOrderable(r, ctx.user);
       assertSafe(dish, await currentLimits(tx, ctx, input.exclude_allergens));
       const current = await readCart(tx, userId);
+      if (friend && !current.restaurant) throw new AppError('NO_RESTAURANT', 'No restaurant has been chosen yet.', 409);
       if (current.restaurant && current.restaurant.id !== r.id) {
         if (!input.replace_cart) {
           throw new AppError('DIFFERENT_RESTAURANT', `The cart already has dishes from ${current.restaurant.name}. One order can only come from one restaurant. Ask the user, then retry with replace_cart=true.`, 409);
@@ -306,12 +309,25 @@ export async function addToCart(ctx: Ctx, input: AddInput) {
         on conflict (user_id, dish_id) do update set quantity = excluded.quantity`;
       await tx`update carts set restaurant_id=${r.id} where user_id=${userId}`;
       await remember(tx, userId, add);
+      if (friend) {
+        await tx`insert into group_picks (member_id, dish_id, quantity) values (${friend.id}, ${dish.id}, ${quantity})
+          on conflict (member_id, dish_id) do update set quantity = group_picks.quantity + excluded.quantity`;
+      }
     }
     if (mode === 'set' || input.replace_cart) await trimPicks(tx, userId);
     await forgetIfEmpty(tx, userId);
     const { lines, restaurant } = await readCart(tx, userId);
     return cartView(ctx, await currentLimits(tx, ctx), lines, restaurant);
   });
+}
+
+/**
+ * Locks a group and checks that it is still open. Ordering and closing hold this lock too, so a friend is either in
+ * before the order is checked, or is told that the group has closed. Where a cart is locked as well, the cart comes first.
+ */
+export async function assertGroupOpen(tx: Tx, code: string) {
+  const [g] = await tx`select closed or expires_at <= now() as over from groups where code=${code} for update`;
+  if (!g || g.over) throw new AppError('GROUP_CLOSED', 'This group order is closed.', 409);
 }
 
 /** In a group order, a friend never holds more of a dish than the cart does, so nobody can take back what someone else added. */
@@ -397,6 +413,8 @@ export async function placeOrder(ctx: Ctx, input: { confirmation_id: string; ack
     if (conf.superseded) return fail('CONFIRMATION_REPLACED', 'A newer preview replaced that confirmation id. Use the latest one.');
     if (turn && conf.created_at >= turn.startedAt) return fail('USER_HAS_NOT_SEEN_PREVIEW', 'The user has not seen this preview yet. Show it and wait for their reply.');
 
+    // Nobody can join from here until the order is saved, so the allergies read next are complete.
+    await tx`select 1 from groups where user_id=${user.id} and not closed for update`;
     const { lines, restaurant } = await readCart(tx, user.id);
     const c = await currentLimits(tx, ctx);
     assertCartOk(ctx, c, lines, restaurant);

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { User } from './auth';
-import { addToCart, forgetIfEmpty, getMenu, listOrders, trimPicks, viewCart } from './commerce';
+import { addToCart, assertGroupOpen, forgetIfEmpty, getMenu, listOrders, trimPicks, viewCart } from './commerce';
 import { db, GROUP_ALLERGENS } from './db';
 import { DIETS, normalizeAllergens, type Diet } from './domain';
 import { AppError } from './errors';
@@ -112,7 +112,7 @@ export async function joinGroup(code: string, input: unknown) {
   const sql = await db();
   const token = randomBytes(24).toString('base64url');
   await sql.begin(async (tx) => {
-    await tx`select 1 from groups where code=${code} for update`;
+    await assertGroupOpen(tx as unknown as Tx, code);
     const [{ n }] = await tx`select count(*)::int as n from group_members where code=${code}`;
     if (n >= MAX_FRIENDS) throw new AppError('GROUP_FULL', `A group order can have up to ${MAX_FRIENDS} friends.`, 409);
     await tx`insert into group_members (code, name, diet, allergens, token_hash) values (${code}, ${p.name}, ${p.diet}, ${tx.json(normalizeAllergens(p.allergens))}, ${sha256(token)})`;
@@ -129,18 +129,17 @@ export async function friendChange(code: string, token: string | null, dish: str
   const sql = await db();
   if (change === 1) {
     const ctx = { user: host, stated: { diet: me.diet } };
-    if (!(await viewCart(ctx)).restaurant) throw new AppError('NO_RESTAURANT', `${firstName(host)} has not chosen a restaurant yet.`, 409);
-    await addToCart(ctx, { dish_id: dishId, quantity: 1 }).catch((e) => {
+    await addToCart(ctx, { dish_id: dishId, quantity: 1 }, { id: me.id, code }).catch((e) => {
       // The usual message names the allergy or diet, and here that could be someone else's.
       if (e instanceof AppError && ['ALLERGEN_BLOCKED', 'DIET_BLOCKED'].includes(e.code)) throw new AppError('NOT_FOR_GROUP', 'That dish does not suit everyone in this order.', 422);
+      if (e instanceof AppError && e.code === 'NO_RESTAURANT') throw new AppError(e.code, `${firstName(host)} has not chosen a restaurant yet.`, 409);
       if (e instanceof AppError && e.code === 'DIFFERENT_RESTAURANT') throw new AppError('OTHER_RESTAURANT', 'That dish is from a different restaurant.', 409);
       throw e;
     });
-    await sql`insert into group_picks (member_id, dish_id, quantity) values (${me.id}, ${dishId}, 1)
-      on conflict (member_id, dish_id) do update set quantity = group_picks.quantity + 1`;
   } else {
     await sql.begin(async (tx) => {
       await tx`select 1 from carts where user_id=${host.id} for update`;
+      await assertGroupOpen(tx as unknown as Tx, code);
       const [mine] = await tx`update group_picks set quantity = quantity - 1 where member_id=${me.id} and dish_id=${dishId} and quantity > 0 returning quantity`;
       if (!mine) throw new AppError('NOT_YOURS', 'You can only remove what you added.', 409);
       await take(tx as unknown as Tx, host.id, dishId, 1);
