@@ -73,8 +73,14 @@ function OrderCard({ order, user }: { order: Any; user: Profile }) {
 
 function ideas(user: Profile): string[] {
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-  const byTime = h >= 5 && h < 11 ? 'Dosa for breakfast, quick delivery' : h < 16 && h >= 11 ? 'A light lunch under ₹300' : h < 19 && h >= 16 ? 'Something to snack on with chai' : 'Dinner for two under ₹600';
-  return [byTime, user.diet === 'nonveg' ? 'Chicken biryani for two' : 'Something spicy under ₹300 in 30 minutes', 'Kuch meetha chahiye, ₹200 ke andar'];
+  const under = (n: number) => `₹${Math.min(n, user.budget ?? n)}`; // an idea must not break the user's own budget
+  const byTime = h >= 5 && h < 11 ? 'Dosa for breakfast, quick delivery' : h < 16 && h >= 11 ? `A light lunch under ${under(300)}` : h < 19 && h >= 16 ? 'Something to snack on with chai' : `Dinner for two under ${under(600)}`;
+  return [byTime, user.diet === 'nonveg' ? 'Chicken biryani for two' : `Something spicy under ${under(300)} in 30 minutes`, `Kuch meetha chahiye, ${under(200)} ke andar`];
+}
+
+/** The server answers a refused message with JSON. Anything else is a lost connection or a crash. */
+function refusal(error: Error): { code: string; message: string } {
+  try { return JSON.parse(error.message).error; } catch { return { code: '', message: 'That didn’t go through.' }; }
 }
 
 /** Voice through the browser's own speech tools, so it costs nothing. */
@@ -94,7 +100,7 @@ function useVoice(onText: (t: string) => void) {
   return { supported: Boolean(Speech), listening, toggle };
 }
 
-export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup }: { news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<void>; live?: Order; onOrder: (o: Order) => void; onNew: () => void }) {
+export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup, onLoggedOut }: { onLoggedOut: () => void; news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<void>; live?: Order; onOrder: (o: Order) => void; onNew: () => void }) {
   const [input, setInput] = useState('');
   const [speak, setSpeak] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -120,7 +126,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   const voice = useVoice((t) => send(t));
 
   useEffect(() => setMounted(true), []);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [messages, updates, status, live?.status]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [messages, updates, status, live?.status, group?.code]);
 
   const told = useRef(news.length);
   useEffect(() => {
@@ -147,6 +153,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
     return () => source.close();
   }, [liveId, onOrder]);
 
+  const refused = error && refusal(error);
   const last = messages.at(-1) as Any | undefined;
   const offered = !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.output?.error?.code === 'SUBSTITUTE_NEEDS_YES') && !last.parts.some((p: Any) => p.toolName === 'preview_order' && p.output?.confirmation_id);
   const said = !busy && last?.role === 'assistant' ? last.parts.filter((p: Any) => p.type === 'text').map((p: Any) => p.text).join('') : '';
@@ -184,7 +191,8 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
         ))}
         {updatesAt(messages.length)}
         {status === 'submitted' && <p className="thinking"><i /><i /><i />Genie is thinking</p>}
-        {error && <p className="error" role="alert">That didn’t go through. <button className="link" onClick={() => regenerate()}>Try again</button></p>}
+        {refused && <p className="error" role="alert">{refused.code === 'UNAUTHENTICATED' ? 'You’ve been logged out.' : refused.message}{' '}
+          {refused.code === 'UNAUTHENTICATED' ? <button className="link" onClick={onLoggedOut}>Log in</button> : refused.code !== 'RATE_LIMITED' && <button className="link" onClick={() => regenerate()}>Try again</button>}</p>}
         {awaitingYes && <div className="ideas">{outdated ? <button className="yes" onClick={() => send('Check out')}>See the updated order</button> : <button className="yes" onClick={() => send('Yes')}>Yes</button>}<button onClick={() => send('No, show me something else')}>Something else</button></div>}
         {replacing && <div className="ideas"><button className="yes" onClick={() => send('Yes, replace it')}>Yes, replace it</button><button onClick={() => send('No, keep my cart')}>Keep my cart</button></div>}
         {suggested && <div className="ideas"><button className="yes" onClick={() => send('Yes, that one')}>Yes, that one</button><button onClick={() => send('No, show me something else')}>Something else</button></div>}

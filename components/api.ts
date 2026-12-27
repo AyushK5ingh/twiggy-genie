@@ -13,10 +13,16 @@ export type Order = {
 
 export type Group = { code: string; friends: string[]; items: { dish_id: string; name: string; quantity: number; added_by: { member_id: string; name: string; quantity: number }[] }[] };
 
+/** A refused request, with the server's own message and code. `status` 0 means that no answer came back. */
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code = '') { super(message); }
+}
+
 export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
-  const res = await fetch(path, { method, headers: data ? { 'content-type': 'application/json' } : undefined, body: data ? JSON.stringify(data) : undefined });
+  const res = await fetch(path, { method, headers: data ? { 'content-type': 'application/json' } : undefined, body: data ? JSON.stringify(data) : undefined })
+    .catch(() => { throw new ApiError('Couldn’t reach Twiggy. Check your connection and try again.', 0); });
   const out = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(out.error?.message ?? 'Something went wrong. Try again.');
+  if (!res.ok) throw new ApiError(out.error?.message ?? 'Something went wrong. Try again.', res.status, out.error?.code);
   return out as T;
 }
 

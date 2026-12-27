@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, rupees, type Cart, type Group, type Order } from './api';
 import { Mark, Route } from './Route';
 
@@ -26,19 +26,47 @@ export function SidePanel({ open, onClose, cart, setCart, orders, onOrder, group
 }) {
   const by = (dish: string) => group?.items.find((i) => i.dish_id === dish)?.added_by.map((a) => a.name).join(', ');
   const [error, setError] = useState('');
+  // Quick taps show at once and are saved together, one request at a time, so none is lost while the server answers.
+  const [wanted, setWanted] = useState<Record<string, number>>({});
+  const unsaved = useRef(new Map<string, number>());
+  const timer = useRef(0);
+  const saving = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const save = async () => {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      let next: Cart | undefined;
+      while (unsaved.current.size) {
+        const [dish_id, quantity] = unsaved.current.entries().next().value!;
+        unsaved.current.delete(dish_id);
+        next = await api<Cart>('/api/cart', 'POST', { dish_id, quantity, mode: 'set' });
+      }
+      if (next) setCart(next);
+    } catch (e) {
+      unsaved.current.clear();
+      setError((e as Error).message);
+      await api<Cart>('/api/cart').then(setCart).catch(() => {});
+    } finally { saving.current = false; setWanted(Object.fromEntries(unsaved.current)); }
+    if (unsaved.current.size) save(); // tapped while the failed change was being undone
+  };
   const change = (dish_id: string, quantity: number) => {
     setError('');
-    api<Cart>('/api/cart', 'POST', { dish_id, quantity, mode: 'set' }).then(setCart).catch((e) => setError(e.message));
+    setWanted((w) => ({ ...w, [dish_id]: quantity }));
+    unsaved.current.set(dish_id, quantity);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(save, 250);
   };
+  const items = (cart?.items ?? []).map((i) => { const quantity = wanted[i.dish_id] ?? i.quantity; return { ...i, quantity, line_total: i.unit_price * quantity }; }).filter((i) => i.quantity > 0);
   return (
     <aside id="side" className={open ? 'side open' : 'side'} aria-label="Cart and orders">
       <button className="quiet close" onClick={onClose}>Back to chat</button>
       <h2>Your cart</h2>
-      {!cart?.items.length ? <p className="hint">Nothing here yet. Tell Genie what you’d like.</p> : (
+      {!cart || !items.length ? <p className="hint">Nothing here yet. Tell Genie what you’d like.</p> : (
         <>
           <p className="from">{cart.restaurant?.name}{cart.eta_minutes ? ` · ${cart.eta_minutes} min` : ''}</p>
           <ul className="lines">
-            {cart.items.map((i) => (
+            {items.map((i) => (
               <li key={i.dish_id}>
                 <Mark type={i.veg_type} />
                 <span className="name">{i.name}<small>{rupees(i.line_total)}{by(i.dish_id) && ` · ${by(i.dish_id)}`}</small></span>
@@ -50,7 +78,7 @@ export function SidePanel({ open, onClose, cart, setCart, orders, onOrder, group
               </li>
             ))}
           </ul>
-          <div className="row total"><b>Total</b><b>{rupees(cart.total)}</b></div>
+          <div className="row total"><b>Total</b><b>{rupees(items.reduce((s, i) => s + i.line_total, 0))}</b></div>
           {cart.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
           <p className="hint">To order, ask Genie to check out.</p>
           <Friends group={group} onGroup={onGroup} />

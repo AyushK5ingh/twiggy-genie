@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Cart, type Group, type Order, type Profile } from './api';
+import { api, ApiError, type Cart, type Group, type Order, type Profile } from './api';
 import { Chat } from './Chat';
 import { SidePanel } from './SidePanel';
 import { ProfileDialog } from './ProfileDialog';
@@ -11,6 +11,7 @@ export function App() {
   const [user, setUser] = useState<Profile | null | undefined>(undefined);
   const [cart, setCart] = useState<Cart | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [offline, setOffline] = useState('');
   const [editing, setEditing] = useState(false);
   const [panel, setPanel] = useState(false);
   const [chatKey, setChatKey] = useState(0);
@@ -24,7 +25,12 @@ export function App() {
     setOrders(o.orders);
   }, []);
 
-  useEffect(() => { api<{ user: Profile }>('/api/me').then((r) => setUser(r.user)).catch(() => setUser(null)); }, []);
+  // Only a real "you are not logged in" shows the welcome page. Starting as a guest there would replace the user's account.
+  const start = useCallback(() => {
+    setOffline('');
+    api<{ user: Profile }>('/api/me').then((r) => setUser(r.user)).catch((e: ApiError) => (e.status === 401 ? setUser(null) : setOffline(e.status === 0 ? e.message : 'Twiggy isn’t answering right now.')));
+  }, []);
+  useEffect(start, [start]);
   useEffect(() => { if (user) refresh().catch(() => {}); }, [user, refresh]);
 
   // While a group link is open, bring in what friends add and mention it in the chat.
@@ -45,7 +51,11 @@ export function App() {
 
   const updateOrder = useCallback((order: Order) => setOrders((list) => [order, ...list.filter((o) => o.order_id !== order.order_id)]), []);
 
-  if (user === undefined) return <main className="loading" aria-busy="true">Opening Twiggy…</main>;
+  const leave = () => { setEditing(false); setPanel(false); setCart(null); setOrders([]); takeGroup(null); setNews([]); setUser(null); };
+
+  if (user === undefined) return offline
+    ? <main className="loading"><div className="stack" role="alert"><p>{offline}</p><button className="primary" onClick={start}>Try again</button></div></main>
+    : <main className="loading" aria-busy="true">Opening Twiggy…</main>;
   if (user === null) return <Welcome onReady={setUser} />;
 
   const count = cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0;
@@ -63,12 +73,12 @@ export function App() {
           {live ? 'Order' : 'Cart'}{count > 0 && <span key={count} className="badge">{count}</span>}
         </button>
       </header>
-      <Chat key={chatKey} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => { setNews([]); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} />
+      <Chat key={chatKey} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => { setNews([]); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
       <SidePanel open={panel} onClose={() => setPanel(false)} cart={cart} setCart={setCart} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
       {editing && (
         <ProfileDialog user={user} onClose={() => setEditing(false)}
           onSaved={(u) => { setUser(u); setEditing(false); }}
-          onLogout={async () => { await api('/api/auth/logout', 'POST'); setEditing(false); setCart(null); setOrders([]); takeGroup(null); setUser(null); }} />
+          onLogout={async () => { await api('/api/auth/logout', 'POST'); leave(); }} />
       )}
     </div>
   );

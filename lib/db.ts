@@ -127,5 +127,6 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
       count = case when rate_limits.resets_at < now() then 1 else rate_limits.count + 1 end,
       resets_at = case when rate_limits.resets_at < now() then excluded.resets_at else rate_limits.resets_at end
     returning count, greatest(1, extract(epoch from resets_at - now()))::int as wait`;
-  if (row.count > limit) throw new AppError('RATE_LIMITED', `Too many requests. Try again in ${row.wait} seconds.`, 429, { retry_after_seconds: row.wait });
+  const wait = row.wait > 90 ? `${Math.ceil(row.wait / 60)} minutes` : `${row.wait} seconds`;
+  if (row.count > limit) throw new AppError('RATE_LIMITED', `Too many requests. Try again in ${wait}.`, 429, { retry_after_seconds: row.wait });
 }
