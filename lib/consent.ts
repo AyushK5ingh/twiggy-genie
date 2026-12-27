@@ -38,13 +38,16 @@ export const soundsLikeOrdering = (reply: string) => {
 /** At least one of these has to be there. "Place" and "order" count only as something to do: "place it", not "nice place". */
 const GO = new RegExp(`(?:^| )(?:yes|sure|confirm|confirmed|proceed|perfect|great|done|theek|bilkul|absolutely|definitely|final|ok|okay|krdo|kardo|go ahead|do it|send it|book it|all good|sounds good|looks good|(?:that|this) works
 |kar (?:do|dijiye|dijiyega|den|dena|dein)|laga (?:do|dijiye)|mangwa (?:lo|do|dijiye)|bhej (?:do|dijiye)|place (?:it|this|that|now|karo|kar|the|my|order)|order (?:it|this|that|now|karo|krdo|kar|laga|bhej|mangwa)|(?:now|done|chalo) order)(?= |$)`.replace(/\n/g, ''));
+/** Words that ask for the order itself. "Ok", "great" and "done" also end a chat, so next to a thank-you or a refused dish they are not enough. */
+const STRONG = /\b(?:yes|confirm|proceed|go ahead|do it|send it|book it|place|order|(?:kar|laga|bhej) (?:do|dijiye)|mangwa|krdo|kardo|bhejo|bhejdo|absolutely|definitely|bilkul)\b/;
 const FILLER = new Set(('yes sure confirm confirmed proceed place perfect great done theek bilkul absolutely definitely final ok okay go ahead do it order sounds looks works good kar krdo kardo karo de dena den dein dijiye dijiyega lo laga hai ji chalo wahi '
-  + 'bhej bhejo bhejdo mangwa mangwao now its everything correct book send guys yaar arre the my this that thats is right all alright fine ab sahi please thanks thank you and i im am want with anyway genie bhai nice cool').split(' '));
+  + 'bhej bhejo bhejdo mangwa mangwao now its everything correct book send guys yaar arre the my this that thats is right all alright fine ab sahi please thanks thank you and i im am want with anyway genie bhai nice cool sir boss bro bhaiya man just jaldi asap quickly fast continue').split(' '));
 /** Other ways to write the words above. */
 const SAME: [RegExp, string][] = [
   [/[👍👌✅]\p{Emoji_Modifier}?/gu, ' yes '], [/[😊🙂😀😁😄😃🙏❤🔥😋🤤👏🎉😍🥰✨]\p{Emoji_Modifier}?\uFE0F?/gu, ' '], [/हाँ|हां|हा(?=\s|$)/g, ' yes '], [/जी/g, ' ji '], [/ठीक है/g, ' theek hai '], [/कर (?:दो|दीजिए)/g, ' kar do '],
-  [/['’]/g, ''], [/\b(?:ye+s+|yep|yeah+|yea|yup+|ya|y|haa+n+|haan?|han|ha|haanji)\b/g, 'yes'], [/\bok+\b/g, 'ok'], [/\bthik\b/g, 'theek'], [/\b(?:h|hain)\b/g, 'hai'], [/\b(?:pls|plz)\b/g, 'please'], [/\bgo for it\b/g, 'go ahead'], [/\bthx\b/g, 'thanks'],
+  [/['’]/g, ''], [/\b(?:ye+s+|yep|yeah+|yea|yup+|ya|y|haa+n+|haan?|han|ha|haanji)\b/g, 'yes'], [/\b(?:ok+|kk?|oke+y?|okie)\b/g, 'ok'], [/\bkr\b/g, 'kar'], [/\blets (?:do it|go|order(?: it)?)\b/g, 'go ahead'], [/\bof course\b/g, 'yes'], [/\b(?:thank u|ty|tysm)\b/g, 'thanks'], [/(?<=\S) ?[-–—:;()]+(?= |\w|$)/g, ' '], [/\bthik\b/g, 'theek'], [/\b(?:h|hain)\b/g, 'hai'], [/\b(?:pls|plz)\b/g, 'please'], [/\bgo for it\b/g, 'go ahead'], [/\bthx\b/g, 'thanks'],
 ];
+const plain = (text: string) => SAME.reduce((t, [re, to]) => t.replace(re, to), text.toLowerCase()).replace(/\s+/g, ' ').trim();
 /** "Nothing else", "ok leave it", "bas itna hi": the answer to a side question. What follows is the answer to the order. */
 const NOTHING_ELSE = /^(?:(?:no|ok|yes|theek hai|nah|nahi|koi baat nahi|koi na)[ ,.!]+)*(?:(?:i )?(?:dont|do not|no) (?:want|need)(?: for)? anything else|nothing else|(?:ok )?(?:leave|forget) (?:it|that)(?: then)?|koi na|koi baat nahi|never ?mind(?: that| then)?|thats (?:all|it)|bas(?: (?:itna|yahi|ye))?(?: hi)?|(?:kuch )?aur (?:kuch )?nahi(?: chahiye)?)[ ,.!]+(.+)$/;
 
@@ -55,14 +58,15 @@ const NOTHING_ELSE = /^(?:(?:no|ok|yes|theek hai|nah|nahi|koi baat nahi|koi na)[
 export function isAffirmative(text: string): boolean {
   let t = text.trim().toLowerCase();
   if (/^ha+[ ,]*ha/.test(t) && !/^haa?n/.test(t)) return false; // laughing
-  for (const [re, to] of SAME) t = t.replace(re, to);
-  t = t.replace(/\s+/g, ' ').trim();
+  t = plain(t);
   const rest = t.match(NOTHING_ELSE)?.[1];
   if (rest) return /\b(?:place|order|confirm|go ahead|send|book|mangwa|bhej|laga|kar do|kardo)\b/.test(rest) && isAffirmative(rest);
   // "Nice place" and "all good, thanks" are kind words, and the second one may well mean no.
   if (/(?<!\b(?:looks|sounds|all) )\b(?:good|nice|great|cool|lovely|fine) (?:order|place)\b(?! (?:it|this|the|now))|\ball good[ ,.!]+thanks?\b|\b(?:this|that|the|its|is) place\b/.test(t)) return false;
   t = t.replace(/[.!,]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (/^(?:ok )?go$/.test(t)) return true;
+  if (/\b(?:thanks|thank you|nice|cool|i ?a?m (?:done|good|ok|fine))\b/.test(t) && !STRONG.test(t)) return false; // "great, thanks", "I'm done"
+  if (/\bdone with\b|\bconfirm\b.*\bis\b.*\b(?:right|correct|ok|fine|good)\b/.test(t)) return false; // "I'm done with this", "please confirm the order is right"
   if (/^hm+ /.test(t)) return /\b(?:yes|go ahead|place|confirm|order)\b/.test(t) && isAffirmative(t.replace(/^hm+ /, '')); // "hmm ok" is not sure yet
   if (/^(?:(?:ok|and|so) )*(?:is|are|was|will|did|am) |^do (?!it\b)|\bdo (?:kar|de|do|kardo)\b|\bi want\b(?! (?:it|this|that)\b)/.test(t)) return false;
   return GO.test(t) && t.split(' ').every((w) => FILLER.has(w));
@@ -73,7 +77,7 @@ export function agreesTo(said: string, cart: Cart): boolean {
   if (isAffirmative(said)) return true;
   // "OK, without naan. Order it", after hearing that there is no naan. The dish must not be in the cart, and "no onion" is a wish.
   const text = said.replace(/\b(?:without|no|skip|forget|leave) (?:the )?([a-z]+(?: [a-z]+)?)(?: only| then| hi)?(?=[.,!]|$)/gi, (all, dish: string) => (isDish(dish) && !cart.items.some((i) => dish.toLowerCase().split(' ').some((w) => i.name.toLowerCase().includes(w))) ? '' : all));
-  if (text !== said && isAffirmative(text.replace(/^[ .,!]+/, '').replace(/\s+([.,!])/g, '$1'))) return true;
+  if (text !== said) return STRONG.test(plain(text)) && isAffirmative(text.replace(/^[ .,!]+/, '').replace(/\s+([.,!])/g, '$1'));
   const [only] = cart.items;
   if (cart.items.length !== 1) return false;
   const names = baseName(only.name).toLowerCase().split(' ');

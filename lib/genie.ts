@@ -6,7 +6,8 @@ import { askedDishes, basicReply, hasDetail, PAUSED, previewText, type History }
 import { pendingConfirmation, rememberForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
 import { agreesTo, asksToOrder, INVITE, showsOrder, soundsLikeOrdering } from './consent';
-import { readChat, tighten } from './domain';
+import { tighten } from './domain';
+import { readChat } from './limits';
 import { candidates, rest } from './llm';
 import { createTwiggyServer } from './mcp';
 import { baseName } from './read';

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseRequest } from '../lib/basic';
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 type Json = any;
@@ -240,6 +241,28 @@ describe('basic mode', () => {
     expect(await c.cart()).toMatch(new RegExp(`${before.replace(/[()]/g, '\\$&')}, 1 veg`));
     await c.say('something veg for her too');
     expect(await c.cart()).toContain(before);
+  });
+  it('does not take a yes about another dish for a yes to the order', async () => {
+    const c = await chat();
+    await c.say('masala dosa');
+    expect(await c.say('is there idli?')).toMatch(/say \*\*add idli.*say \*\*check out\*\*/is);
+    expect(await c.say('yes')).toMatch(/Reply \*\*yes\*\*/);
+    expect(await c.say('yes')).toMatch(/is placed with/);
+  });
+  it('reads "I can\'t have spicy food" as mild', async () => {
+    expect(parseRequest("i can't have spicy food")).toMatchObject({ max_spice: 2, min_spice: undefined });
+    expect(parseRequest('something spicy')).toMatchObject({ min_spice: 3, max_spice: undefined });
+  });
+  it('keeps an allergy through questions and half sentences, and says so', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('i am allergic to dairy');
+    expect(await c.say('dairy is fine for my husband')).toMatch(/still leaving out dairy.*say \*\*dairy is fine\*\*/s);
+    await c.say('can i eat paneer here?');
+    await c.say('add 1 paneer butter masala');
+    expect(await c.cart()).not.toMatch(/paneer/);
+    expect(await c.say('dairy is fine')).toMatch(/dairy is fine again/);
+    await c.say('1 paneer butter masala');
+    expect(await c.cart()).toMatch(/1 paneer butter masala/);
   });
   it('asks what to do about a friend’s allergy, and orders nothing until that is settled', async () => {
     const c = await chat({ diet: 'nonveg' });

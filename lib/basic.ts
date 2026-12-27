@@ -6,7 +6,8 @@
  * a question or a "don't" never changes the cart, every change to the cart is said out loud, and anything unclear changes nothing.
  */
 import { agreesTo } from './consent';
-import { dishHasAllergen, MAX_QUANTITY, readChat, statedConstraints } from './domain';
+import { dishHasAllergen, MAX_QUANTITY } from './domain';
+import { readChat, statedConstraints } from './limits';
 import { baseName, FROM, nameWords, read, type Kind, type Named, type Reading } from './read';
 
 export { askedDishes } from './read';
@@ -19,7 +20,7 @@ const CUISINES: [RegExp, string][] = [
   [/\bnorth indian\b/i, 'North Indian'], [/\bstreet food\b|\bsnacks?\b/i, 'Street Food'], [/\bhealthy\b/i, 'Healthy'], [/\bseafood\b/i, 'Seafood'],
 ];
 
-const NOT_SPICY = /\bmild(?:est)?\b|\b(?:less|not|no)(?: too| so| very)? (?:spicy|spice|hot|teekha|mirch)|\b(?:kam|bina) (?:teekha|mirch|spicy)|\b(?:teekha|teekhi|spicy|mirch|mirchi) (?:nahi|nahin|nhi|mat|na|kam)\b|\blight(?:er)?\b|\bhalka\b/;
+const NOT_SPICY = /\bmild(?:est)?\b|\b(?:less|not|no)(?: too| so| very)? (?:spicy|spice|hot|teekha|mirch)|\b(?:kam|bina) (?:teekha|mirch|spicy)|\b(?:teekha|teekhi|spicy|mirch|mirchi) (?:nahi|nahin|nhi|mat|na|kam)\b|\blight(?:er)?\b|\bhalka\b|\b(?:can'?t|cannot|don'?t|do not|doesn'?t|never|avoid|without|no)\b(?: [a-z]+){0,3} (?:spicy|spices?|teekha|mirch|hot food)\b/;
 
 /** What to search for. `reading` carries the rest: several dishes, changes and quantities. */
 export function parseRequest(text: string, r: Reading = read(text)) {
@@ -239,6 +240,8 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   const waiting = blocked.length ? `Your cart has ${listed(items)}. I can’t order it yet, because ${and(blocked.map((i) => `**${i.name}**`))} ${blocked.length > 1 ? 'contain' : 'contains'} ${allergyNames(chat.others.filter((a) => blocked.some((i) => dishHasAllergen(i, a))))}.`
     : last ? `Your order of ${listed(items)} for ${rupees(cart.total)} is still waiting. Reply **yes** to place it, or tell me what to change.` : '';
   const then = waiting && `\n\n${waiting}`;
+  // Next to an offer of another dish, a yes could mean either. So it is not a way to place the order here.
+  const aside = last && !blocked.length ? `\n\nYour cart still has ${listed(items)} for ${rupees(cart.total)}. Say **check out** when it is right.` : then;
 
   // ---------------------------------------------------------------- helpers
 
@@ -405,6 +408,8 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   const limits = [...(stated.allergens ?? []).map((a) => `no ${a.replace('_', ' ')}`), ...(stated.diet ? [`${stated.diet} food only`] : [])].join(', ');
   const again = chat.fine.allergens.filter((a) => readChat(mine).allergens.includes(a));
   if (again.length && !wanted.length && !asking) return last ? show(`OK, ${allergyNames(again)} ${again.length > 1 ? 'are' : 'is'} fine again.`) : `OK, ${allergyNames(again)} ${again.length > 1 ? 'are' : 'is'} fine again. What would you like?`;
+  // "Dairy is fine for my husband", "can I eat eggs in a brownie?": not a clear all-clear, so say that the limit holds.
+  if (chat.held.length && !limits && !wanted.length && !hasDetail(text) && !tweaks(t)) return `I’m still leaving out ${allergyNames(chat.held)}. If that is fine for everyone in this order now, say **${allergyNames(chat.held)} ${chat.held.length > 1 ? 'are' : 'is'} fine**.${then}`;
   if (limits && !hasDetail(text) && !tweaks(t)) {
     const theirDiet = readChat([text]);
     if (last && /\bwhat (?:can|should|else)\b|\bsuggest\b|\b(?:something|anything|kuch)\b|\bsame (?:place|restaurant)\b/.test(t)) { const now = await preview(call, chat.others); return `Noted: ${limits}.${now.includes('contains') && now.includes('Your cart still has it') ? ` ${now}` : ''}\n\n${await more()}`; }
@@ -587,12 +592,12 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
       const kind = kindOf(wanted[0]);
       const want = aboutFacts ? ({} as Filters) : filters;
       const [here] = await fromHere(words, want, kind);
-      if (here) return `${aboutFacts ? await facts(here, cart.restaurant.name) : `${/\b(?:have|got|there|any|milega|milegi|available|sell|serve|hai)\b/.test(t) ? 'Yes. ' : ''}**${here.name}** costs ${rupees(here.price)} at ${cart.restaurant.name}.`} Say **add ${baseName(here.name).toLowerCase()}** if you want it.${then}`;
+      if (here) return `${aboutFacts ? await facts(here, cart.restaurant.name) : `${/\b(?:have|got|there|any|milega|milegi|available|sell|serve|hai)\b/.test(t) ? 'Yes. ' : ''}**${here.name}** costs ${rupees(here.price)} at ${cart.restaurant.name}.`} Say **add ${baseName(here.name).toLowerCase()}** if you want it.${aside}`;
       const [blocked] = words.length ? await fromHere(words, want, kind, true) : [];
       if (blocked) return `**${blocked.name}** ${(blocked as any).blocked_because.join(', ')}, so I can’t add it for you.${then}`;
       const { found, options } = await search(wanted[0]?.name, want, 5, kind);
       if (!options.length || found.match === 'partial') return `I couldn't find ${name} in ${found.city}${whyNot(found)}.${then}`;
-      return `${aboutFacts ? await facts(options[0], options[0].r.name) : `**${options[0].name}** costs ${rupees(options[0].price)}.`} It is from **${options[0].r.name}**, a different restaurant, so say **swap it for ${baseName(options[0].name).toLowerCase()}** if you want it instead.${then}`;
+      return `${aboutFacts ? await facts(options[0], options[0].r.name) : `**${options[0].name}** costs ${rupees(options[0].price)}.`} It is from **${options[0].r.name}**, a different restaurant, so say **swap it for ${baseName(options[0].name).toLowerCase()}** if you want it instead.${aside}`;
     }
     if (!last && wanted.length) {
       const { found, options } = await search(wanted[0].name, {} as Filters, 1, wanted[0].kind);
@@ -626,7 +631,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     const [top] = [...from].sort((a, b) => (most ? -1 : 1) * (a.d[by] - b.d[by]));
     const what = { price: `the cheapest, at ${rupees(top.d.price)}`, rating: `the best rated, ${top.d.rating} of 5`, eta_minutes: `the fastest, about ${top.d.eta_minutes} minutes`, spice_level: `the ${most ? 'spiciest' : 'mildest'}, spice level ${top.d.spice_level} of 5` }[by];
     const alike = askedFor && items.some((i) => has(i.name, askedFor.words)) && has(top.d.name, askedFor.words);
-    return `**${top.d.name}** is ${what}. ${items.some((i) => i.dish_id === top.d.dish_id) ? `It is in your cart already.${then}` : alike ? `It costs ${rupees(top.d.price)}. Say **swap it for ${baseName(top.d.name).toLowerCase()}** if you want it.${then}` : `Would you like **${top.d.name}** from **${top.place}**?`}`;
+    return `**${top.d.name}** is ${what}. ${items.some((i) => i.dish_id === top.d.dish_id) ? `It is in your cart already.${then}` : alike ? `It costs ${rupees(top.d.price)}. Say **swap it for ${baseName(top.d.name).toLowerCase()}** if you want it.${aside}` : `Would you like **${top.d.name}** from **${top.place}**?`}`;
   }
 
   /** What else the same restaurant sells. */

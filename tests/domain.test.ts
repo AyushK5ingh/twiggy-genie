@@ -4,8 +4,9 @@ import dishes from '../data/dishes.json';
 import restaurants from '../data/restaurants.json';
 import { parseRequest } from '../lib/basic';
 import {
-  cleanUntrusted, dietAllows, dishHasAllergen, dishProblems, normalizeAllergens, readChat, stagesDue, statedConstraints, tighten, travelMinutes, type Dish,
+  cleanUntrusted, dietAllows, dishHasAllergen, dishProblems, normalizeAllergens, stagesDue, tighten, travelMinutes, type Dish,
 } from '../lib/domain';
+import { readChat, statedConstraints } from '../lib/limits';
 
 const dish = (o: Partial<Dish>): Dish => ({ id: 'D', restaurant_id: 'R', name: 'Dal', veg_type: 'veg', jain_friendly: false, spice_level: 1, allergens: [], price: 100, prep_minutes: 10, rating: 4, ...o });
 

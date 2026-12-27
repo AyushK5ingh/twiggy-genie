@@ -17,6 +17,12 @@ describe('what counts as a yes', () => {
     expect(agreesTo('yes the dosa', { ...four, items: [...four.items, { name: 'Medu Vada', quantity: 1 }] })).toBe(false); // the vada too?
   });
 
+  it('does not take the end of a chat, or a refused dish, for a yes', () => {
+    const cart = { items: [{ name: 'Masala Dosa', quantity: 2 }], total: 400 };
+    for (const t of ['ok leave the coffee', 'ok no pizza', 'great, no naan', 'sure, no naan', 'ok thanks', 'ok nice', 'great, thanks', "i'm done", "i'm done with this", 'please confirm the order is right', 'confirm is it right']) expect(agreesTo(t, cart), t).toBe(false);
+    for (const t of ['ok, no naan. order it', 'yes, thanks', 'yes bro', "let's do it", 'of course', 'yes - go ahead', 'haan kr do', 'just place it']) expect(agreesTo(t, cart), t).toBe(true);
+  });
+
   it('knows which questions are about placing the order', () => {
     for (const t of ['Sure! Would you like a gulab jamun with that?', 'This place also sells idli. Shall I add one?', 'Total ₹341. Do you want anything else?', 'Would you like Butter Chicken instead?', 'Your dosa order is ₹343. Would you like a gulab jamun for ₹187?',
       'Total ₹343. Should I make it two?', 'Total ₹343. Want a lassi?', 'Shall I double the quantity?', 'Saath mein gulab jamun bhi chahiye?', 'Total ₹343. Would you like to add anything else, or shall I place the order?',

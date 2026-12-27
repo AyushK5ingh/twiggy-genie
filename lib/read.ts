@@ -5,7 +5,7 @@
  * Dish names are first replaced by marks: "idli instead of the masala dosa" becomes "§0 instead of the §1".
  * The rules then only deal with ordinary words. When a rule is not sure, it says nothing, and the cart stays as it is.
  */
-import { withoutLimits } from './domain';
+import { withoutLimits } from './limits';
 
 /** Every dish on the menus, without its size. A test compares this list with data/dishes.json. */
 export const MENU = ['Mysore Masala Dosa', 'Chettinad Chicken', 'Rava Upma', 'Idli Sambar', 'Medu Vada', 'Masala Dosa', 'Lemon Rice', 'Veg Manchurian', 'Kung Pao Chicken',
