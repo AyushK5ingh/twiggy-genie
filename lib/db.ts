@@ -2,7 +2,7 @@ import postgres from 'postgres';
 import { AppError } from './errors';
 
 type Sql = postgres.Sql<{}>;
-const g = globalThis as unknown as { __sql?: Sql; __ready?: Promise<void> };
+const g = globalThis as unknown as { __sql?: Sql; __ready?: Promise<void>; __used?: number };
 
 function connect(): Sql {
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
@@ -17,6 +17,11 @@ export async function db(): Promise<Sql> {
   g.__sql ??= connect();
   g.__ready ??= migrateAndSeed(g.__sql).catch((e) => { g.__ready = undefined; throw e; });
   await g.__ready;
+  // A serverless instance can wake up holding connections the database has already closed. Find that out here, not in a real query.
+  if (Date.now() - (g.__used ?? 0) > 5000) {
+    await g.__sql`select 1`.catch(() => new Promise((r) => setTimeout(r, 50)).then(() => g.__sql!`select 1`));
+  }
+  g.__used = Date.now();
   return g.__sql;
 }
 

@@ -54,7 +54,7 @@ function ToolStep({ part }: { part: Any }) {
 
 function ideas(user: Profile): string[] {
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-  const byTime = h >= 5 && h < 11 ? 'Idli or dosa for breakfast, quick delivery' : h < 16 && h >= 11 ? 'A light lunch under ₹300' : h < 19 && h >= 16 ? 'Something to snack on with chai' : 'Dinner for two under ₹600';
+  const byTime = h >= 5 && h < 11 ? 'Dosa for breakfast, quick delivery' : h < 16 && h >= 11 ? 'A light lunch under ₹300' : h < 19 && h >= 16 ? 'Something to snack on with chai' : 'Dinner for two under ₹600';
   return [byTime, user.diet === 'nonveg' ? 'Chicken biryani for two' : 'Something spicy under ₹300 in 30 minutes', 'Kuch meetha chahiye, ₹200 ke andar'];
 }
 

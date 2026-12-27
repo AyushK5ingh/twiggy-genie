@@ -11,7 +11,7 @@ const NUMBER: Record<string, number> = { one: 1, a: 1, ek: 1, two: 2, do: 2, cou
 const DISHES = 'biryani dosa idli vada upma paneer dal thali noodle manchurian rice chikki jamun rasmalai brownie custard salad khichdi chaat puri bhaji pav bhel dabeli paratha bhature roll prawn crab fish chicken mutton egg rogan kung pao schezwan chilli lemon jeera millet quinoa sprout'.split(' ');
 const CUISINES: [RegExp, string][] = [
   [/\bchinese\b/i, 'Chinese'], [/\bdesserts?\b|\bsweets?\b|\bmeetha\b/i, 'Desserts'], [/\bsouth indian\b/i, 'South Indian'],
-  [/\bnorth indian\b/i, 'North Indian'], [/\bstreet food\b|\bsnacks?\b/i, 'Street Food'], [/\bhealthy\b|\blight\b/i, 'Healthy'], [/\bseafood\b/i, 'Seafood'],
+  [/\bnorth indian\b/i, 'North Indian'], [/\bstreet food\b|\bsnacks?\b/i, 'Street Food'], [/\bhealthy\b/i, 'Healthy'], [/\bseafood\b/i, 'Seafood'],
 ];
 
 export function parseRequest(text: string) {
@@ -33,7 +33,7 @@ export function parseRequest(text: string) {
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
-function previewText(p: any) {
+export function previewText(p: any) {
   const lines = p.items.map((i: any) => `- ${i.quantity} × ${i.name}, ${rupees(i.line_total)}`).join('\n');
   const warn = [...(p.second_confirmation_reasons ?? []), ...(p.warnings ?? []).filter((w: string) => !w.includes('budget'))].join(' ');
   return `Here's your order from **${p.restaurant.name}**:\n\n${lines}\n\n**Total ${rupees(p.total)}**, about ${p.eta_minutes} minutes to ${p.deliver_to}.${warn ? `\n\n${warn}` : ''}\n\nShall I place it? Reply **yes** to confirm.`;
@@ -93,9 +93,13 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   }
 
   const { quantity, ...filters } = f;
-  const found = await call('search_restaurants', { ...filters, query: named ?? filters.query, limit: 5 });
+  // "for two under ₹600" limits the whole order, not each plate.
+  if (filters.max_price && quantity > 1 && !/\b(?:each|per (?:person|head|plate))\b/.test(t)) filters.max_price = Math.floor(filters.max_price / quantity);
+  const found = await call('search_restaurants', { ...filters, query: named ?? filters.query, limit: wantsMeal ? 20 : 5 });
   if (found.error) return found.error.message;
-  const options = (found.restaurants ?? []).flatMap((r: any) => r.matching_dishes.map((d: any) => ({ ...d, r }))).filter((d: any) => d.dish_id !== last?.dish_id);
+  const options = (found.restaurants ?? []).flatMap((r: any) => r.matching_dishes.map((d: any) => ({ ...d, r }))).filter((d: any) => !swap || d.dish_id !== last.dish_id);
+  // Nobody means a dessert when they ask for lunch or dinner, unless they say so.
+  if (wantsMeal && !f.cuisine && !f.query) options.sort((a: any, b: any) => Number(a.r.cuisine === 'Desserts') - Number(b.r.cuisine === 'Desserts'));
   const why = found.excluded_for_safety;
   if (options.length && found.match === 'partial') {
     const d = options[0];

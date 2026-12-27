@@ -163,6 +163,14 @@ describe('guardrails', () => {
     }
   });
 
+  it('understands common ways to write an allergy', async () => {
+    for (const [allergens, dish] of [[['seafood'], 'shellfish'], [['Shell Fish'], 'shellfish'], [['milk products'], 'dairy'], [['peanuts, dairy'], 'peanut'], [['ground nuts'], 'peanut'], [['Soy Sauce'], 'soy']] as const) {
+      const { call } = await connect({ diet: 'nonveg', allergens, city: 'Chennai' });
+      const [d] = await sql`select d.id from dishes d join restaurants r on r.id=d.restaurant_id where r.city='Chennai' and r.is_open and d.allergens ? ${dish} limit 1`;
+      if (d) expect((await call('add_to_cart', { dish_id: d.id })).error?.code, allergens[0]).toBe('ALLERGEN_BLOCKED');
+    }
+  });
+
   it('matches dish names before restaurant names', async () => {
     const { call } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
     // Bengaluru has a "Biryani Express" but no biryani on any menu.
@@ -209,6 +217,14 @@ describe('Genie without a model', () => {
     expect((await say(t, chat)).text).toMatch(/Shall I place it/);
     expect((await call('view_cart')).items[0].quantity).toBe(2);
     expect((await call('track_order')).error.code).toBe('NO_ORDERS');
+  });
+
+  it('remembers an allergy from the start of a long chat', async () => {
+    const { token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    const chat = [msg('user', 'I am allergic to peanuts')];
+    for (let i = 0; i < 9; i++) chat.push(msg('assistant', 'Noted.'), msg('user', 'ok'));
+    chat.push(msg('assistant', 'What would you like?'), msg('user', 'peanut chikki please'));
+    expect((await say(t, chat)).text).not.toMatch(/Shall I place it/);
   });
 
   it('asks twice for a big order', async () => {

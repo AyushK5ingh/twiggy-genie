@@ -30,15 +30,22 @@ const SYNONYMS: Record<string, string[]> = {
   soy: ['soy'], soya: ['soy'], soybean: ['soy'], tofu: ['soy'],
   egg: ['egg'], anda: ['egg'],
   shellfish: ['shellfish'], prawn: ['shellfish'], shrimp: ['shellfish'], crab: ['shellfish'], lobster: ['shellfish'],
+  seafood: ['shellfish', 'fish'], crustacean: ['shellfish'], mollusc: ['shellfish'], mollusk: ['shellfish'],
+  mungfali: ['peanut'], moongphali: ['peanut'], 'peanut butter': ['peanut'], hazelnut: ['tree_nut'], 'dry fruit': ['tree_nut'],
+  yogurt: ['dairy'], yoghurt: ['dairy'], dahi: ['dairy'], cream: ['dairy'], casein: ['dairy'], whey: ['dairy'], flour: ['gluten'], rava: ['gluten'], suji: ['gluten'],
   fish: ['fish'], sesame: ['sesame'], til: ['sesame'], mustard: ['mustard'],
 };
 
-/** "Peanuts" -> ["peanut"], "nuts" -> both nut groups, unknown words are kept as they are. */
+const known = (w: string) => SYNONYMS[w] ?? SYNONYMS[w.replace(/(sh|ch)es$/, '$1').replace(/ies$/, 'y').replace(/([^s])s$/, '$1')];
+
+/** "Peanuts" -> ["peanut"], "Shell Fish" -> ["shellfish"], "milk products" -> ["dairy"]. Unknown words are kept as they are. */
 export function normalizeAllergen(raw: string): string[] {
-  const w = raw.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[^a-z_ ]/g, '');
-  if (!w) return [];
-  const singular = w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
-  return SYNONYMS[w] ?? SYNONYMS[singular] ?? SYNONYMS[singular.replace(/ /g, '_')] ?? [singular];
+  return raw.toLowerCase().split(/[,;\/&()+]|\band\b|\bor\b/).flatMap((part) => {
+    const w = part.replace(/[^a-z]+/g, ' ').trim();
+    if (!w) return [];
+    const byWord = w.split(' ').flatMap((x) => known(x) ?? []);
+    return known(w) ?? known(w.replace(/ /g, '')) ?? (byWord.length ? byWord : [w.replace(/([^s])s$/, '$1')]);
+  });
 }
 
 export function normalizeAllergens(list: readonly string[] | null | undefined): string[] {
