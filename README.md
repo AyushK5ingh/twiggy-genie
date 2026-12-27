@@ -155,9 +155,9 @@ When one hits its limit, the next one takes over in the middle of the task. When
 
 ## AI usage log
 
-The whole project was built on 27 December 2026 with Claude Code, and it wrote most of the code. Its commits carry a `Co-Authored-By` line.
+The whole project was built on 27 December 2026 with an AI coding assistant, which wrote most of the code. Its commits carry a `Co-Authored-By` line.
 
-| Part | Claude Code | Ayush |
+| Part | AI coding assistant | Ayush |
 |---|---|---|
 | Planning | Turned the brief into rules, tables and tools | Chose this project, and free models only |
 | App, MCP server, agent | Wrote the code | Used the live site and asked for changes, such as naming exactly who makes and who runs each model |
