@@ -2,8 +2,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
-import { basicReply, hasDetail, previewText, type History } from './basic';
-import { pendingConfirmation, usualDishes, viewCart, type Ctx } from './commerce';
+import { askedDishes, basicReply, hasDetail, previewText, type History } from './basic';
+import { pendingConfirmation, usualDishes, viewCart, type Ctx, searchRestaurants } from './commerce';
 import { db } from './db';
 import { isAffirmative, statedConstraints } from './domain';
 import { candidates, rest } from './llm';
@@ -120,13 +120,35 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     return output;
   };
 
+  // Asked for a dish this city does not sell, some models quietly add another one. The user has to agree to that first.
+  const phrases = askedDishes(latest);
+  const names = (dish: string, phrase: string[]) => phrase.every((w) => dish.toLowerCase().includes(w));
+  const refuseSubstitute = async (args: Record<string, unknown>) => {
+    if (!phrases.length || args.quantity === 0) return null;
+    const [dish] = await sql<{ name: string }[]>`select name from dishes where id=${String(args.dish_id ?? '').trim().toUpperCase()}`;
+    if (!dish || phrases.some((p) => names(dish.name, p))) return null;
+    for (const p of phrases) {
+      const found = await searchRestaurants(ctx, { query: p.join(' ') });
+      if (found.match === 'full' && found.total_matching_dishes) return null; // it is sold here, so this is not a stand-in for it
+    }
+    const wanted = phrases.map((p) => p.join(' ')).join(' or ');
+    return { error: { code: 'SUBSTITUTE_NEEDS_YES', message: `${user.city} has no ${wanted} that is open and safe for this user, so ${dish.name} was not added. Tell the user that, offer ${dish.name} by name with its price and restaurant, and ask if they want it. Do not call more tools now.` } };
+  };
+
   try {
     if (options.mode !== 'basic' && candidates().length) {
       const { tools: listed } = await mcp.client.listTools();
       const tools: ToolSet = Object.fromEntries(listed.map((t) => [t.name, dynamicTool({
         description: t.description,
         inputSchema: jsonSchema(plainSchema(t.inputSchema) as never),
-        execute: (args, { toolCallId }) => traced(t.name, (args ?? {}) as Record<string, unknown>, toolCallId),
+        execute: async (args, { toolCallId }) => {
+          const input = (args ?? {}) as Record<string, unknown>;
+          const refused = t.name === 'add_to_cart' ? await refuseSubstitute(input) : null;
+          if (!refused) return traced(t.name, input, toolCallId);
+          toolCalls++;
+          queue.push({ type: 'tool-start', id: toolCallId, name: t.name, input }, { type: 'tool-end', id: toolCallId, name: t.name, output: refused });
+          return refused;
+        },
       })]));
       const [cart, pending, usual] = await Promise.all([viewCart(ctx), pendingConfirmation(user), usualDishes(user)]);
       const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending, usual, saidYes })}`;

@@ -10,12 +10,14 @@ let requests: Json[] = [];
 let quota = Infinity;
 let forgetful = false;
 let curious = false;
+let pushy = false;
 let server: http.Server;
 
 const reply = (messages: Json[]) => {
   const last = messages.at(-1);
   if (curious && last.role === 'user' && !last.content.includes('Note from the app')) return { text: 'Which cuisine would you like?' };
-  if (last.role !== 'tool') return { call: ['search_restaurants', { query: 'dosa' }] };
+  if (pushy && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Delhi has no chicken biryani. Would you like Butter Chicken instead?' };
+  if (last.role !== 'tool') return { call: ['search_restaurants', { query: pushy ? 'butter chicken' : 'dosa' }] };
   const out = JSON.parse(last.content);
   if (out.restaurants) return { call: ['add_to_cart', { dish_id: out.restaurants[0].matching_dishes[0].dish_id, quantity: 2 }] };
   if (out.items && !out.confirmation_id) return { call: ['preview_order', {}] };
@@ -45,11 +47,11 @@ beforeAll(async () => {
 });
 afterAll(() => { server.close(); });
 
-async function ask(text: string) {
+async function ask(text: string, profile = { diet: 'veg', city: 'Bengaluru' }) {
   const { createUser } = await import('../lib/auth');
   const { runGenie } = await import('../lib/genie');
   const { viewCart } = await import('../lib/commerce');
-  const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+  const user = await createUser({ name: 'T', allergens: [], ...profile } as never, { kind: 'eval' });
   let out = '', model = '';
   for await (const e of runGenie(user, [{ role: 'user', text }])) {
     if (e.type === 'text') out += e.delta;
@@ -91,6 +93,19 @@ describe('Genie with a model', () => {
     curious = false;
     expect(asked.out).toBe('Which cuisine would you like?');
     expect(asked.cart.items).toHaveLength(0);
+  });
+
+  it('asks before it adds a different dish from the one named', async () => {
+    const { askedDishes } = await import('../lib/basic');
+    expect(askedDishes('chicken biryani and two dosas, no paneer')).toEqual([['chicken', 'biryani'], ['dosa']]);
+    pushy = true;
+    const delhi = { diet: 'nonveg', city: 'Delhi' };
+    const swapped = await ask('chicken biryani for two', delhi);
+    const agreed = await ask('butter chicken please', delhi);
+    pushy = false;
+    expect(swapped.cart.items).toHaveLength(0);
+    expect(swapped.out).toBe('Delhi has no chicken biryani. Would you like Butter Chicken instead?');
+    expect(agreed.cart.items[0].name).toMatch(/Butter Chicken/);
   });
 
   it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {

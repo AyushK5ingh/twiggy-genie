@@ -93,6 +93,7 @@ erDiagram
 - **Changing the cart after the preview got stuck.** The old confirmation was correctly refused, but basic mode never made a new one. It now shows the changed order and asks again.
 - **The model asked when it should have acted.** With real models, 3 of 31 evals failed because Groq answered "jain food, gluten free" with "What would you like to order?". The instructions now say that any one detail is enough, with that request as an example. Code also checks: if the request has something to search for and the model asks anyway, it is told once to search.
 - **A model prepared an order but did not show it.** The smallest Groq model called `preview_order` and then replied "What would you like to order?". A "yes" to that would have confirmed an order the user never saw. Code now adds the order to the reply whenever the model leaves out the total.
+- **A model swapped the dish without asking.** Delhi has no biryani, so a request for chicken biryani got Butter Chicken. The model was told to ask first and did not. Code now checks the dish the user named, and if nobody sells it, `add_to_cart` is refused until the user has agreed to something else.
 - **Free providers disagree on details.** Some refuse a model's own reasoning when it is sent back, or tools without parameters. Genie now sends the plainest form to all of them.
 
 ## Next

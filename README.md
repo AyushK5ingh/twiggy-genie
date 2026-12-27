@@ -114,7 +114,7 @@ These requests were used while building the rules in basic mode, so read this as
 | Answered by | Gemini Flash-Lite by Google; GPT-OSS 120B and 20B, open models by OpenAI, running on Groq; basic mode, no AI |
 
 - **AI models handled 23 tasks alone and passed all 23.** Basic mode handled 6 alone, when the free limits ran out, and passed them. Two tasks used both: one passed and one failed.
-- **The failure was #15, "chicken biryani for two" in Delhi.** The data has no biryani there. The model added Butter Chicken instead of saying so and asking first, then the free limit ran out and the order was shown without that explanation. It is not fixed yet.
+- **The failure was #15, "chicken biryani for two" in Delhi.** The data has no biryani there. The model added Butter Chicken instead of saying so and asking first, then the free limit ran out and the order was shown without that explanation. After this run, code began refusing a stand-in dish until the user agrees to it. That is tested with a stand-in model, not yet with a real one.
 - **The slowest replies** come from waiting on a free model that has reached its limit before the next one takes over.
 
 An earlier run the same evening passed 28 of 31. Its three failures were a model asking a question it did not need to ask, and [ARCHITECTURE.md](ARCHITECTURE.md) describes the change that followed. After the run above, only a clear yes counts as a yes, and basic mode answers questions without changing the cart. You can run it again on the `/evals` page.

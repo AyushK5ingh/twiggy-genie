@@ -14,6 +14,21 @@ const CUISINES: [RegExp, string][] = [
   [/\bnorth indian\b/i, 'North Indian'], [/\bstreet food\b|\bsnacks?\b/i, 'Street Food'], [/\bhealthy\b/i, 'Healthy'], [/\bseafood\b/i, 'Seafood'],
 ];
 
+/** "dosa, no peanuts" asks for a dosa, not for peanuts. */
+const dropAvoided = (t: string) => t.replace(/\b(?:no|without|allergic to|avoid)\s+(?:any\s+)?[a-z]+/g, ' ').replace(/\b[a-z]+[- ]free\b/g, ' ').replace(/\b[a-z]+ (?:nahi|nahin|mat)\b/g, ' ');
+
+const isDishWord = (w: string) => DISHES.includes(w) || DISHES.includes(w.replace(/s$/, ''));
+
+/** The dishes a request names, as phrases: "chicken biryani and two dosas" gives ["chicken","biryani"] and ["dosa"]. */
+export function askedDishes(text: string): string[][] {
+  const phrases: string[][] = [[]];
+  for (const w of dropAvoided(text.toLowerCase()).split(/[^a-z]+/)) {
+    if (isDishWord(w)) phrases.at(-1)!.push(DISHES.includes(w) ? w : w.replace(/s$/, ''));
+    else phrases.push([]);
+  }
+  return phrases.filter((p) => p.length);
+}
+
 export function parseRequest(text: string) {
   const t = text.toLowerCase();
   const max_price = Number(t.match(/(?:under|below|less than|within|max|upto|up to|se kam)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5})/)?.[1] ?? t.match(/(\d{2,5})\s*(?:rupees?\s*)?(?:se kam|ke andar)/)?.[1]) || undefined;
@@ -21,8 +36,8 @@ export function parseRequest(text: string) {
   const people = t.match(/\bfor (two|three|four|five|six|\d{1,2})\b(?!\s*(?:rs|rupees|min))/)?.[1];
   const count = t.match(/\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|dozen)\s+(?!min|rupee|rs)([a-z]+)/)?.[1];
   const n = (w?: string) => (w ? NUMBER[w] ?? Number(w) : undefined);
-  const withoutAvoided = t.replace(/\b(?:no|without|allergic to|avoid)\s+(?:any\s+)?[a-z]+/g, ' ').replace(/\b[a-z]+[- ]free\b/g, ' ').replace(/\b[a-z]+ (?:nahi|nahin|mat)\b/g, ' ');
-  const query = withoutAvoided.split(/[^a-z]+/).filter((w) => DISHES.includes(w) || DISHES.includes(w.replace(/s$/, ''))).join(' ');
+  const withoutAvoided = dropAvoided(t);
+  const query = withoutAvoided.split(/[^a-z]+/).filter(isDishWord).join(' ');
   return {
     query: query || undefined, cuisine: CUISINES.find(([re]) => re.test(withoutAvoided))?.[1], max_price, max_eta_minutes,
     min_spice: /\bspicy\b|\bteekha\b|\bmirch|\bhot\b/.test(t) && !/less spicy|not (?:too )?spicy/.test(t) ? 3 : undefined,

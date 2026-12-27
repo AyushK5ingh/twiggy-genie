@@ -34,6 +34,7 @@ const DOING: Record<string, string> = {
 };
 
 function outcome(name: string, out: Any): string {
+  if (out.error?.code === 'SUBSTITUTE_NEEDS_YES') return 'different dish, asking you first';
   if (out.error) return out.error.code === 'SECOND_CONFIRMATION_REQUIRED' ? 'needs a second yes' : out.error.code.toLowerCase().replaceAll('_', ' ');
   if (name === 'search_restaurants') return `${out.total_matching_dishes} safe dish${out.total_matching_dishes === 1 ? '' : 'es'}${out.excluded_for_safety.allergen + out.excluded_for_safety.diet ? `, ${out.excluded_for_safety.allergen + out.excluded_for_safety.diet} left out as unsafe` : ''}`;
   if (name === 'get_menu') return `${out.dishes.length} dishes`;
@@ -147,6 +148,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   }, [liveId, onOrder]);
 
   const last = messages.at(-1) as Any | undefined;
+  const offered = !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.output?.error?.code === 'SUBSTITUTE_NEEDS_YES') && !last.parts.some((p: Any) => p.toolName === 'preview_order' && p.output?.confirmation_id);
   const awaitingYes = !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
     && !last.parts.some((p: Any) => p.toolName === 'place_order' && p.output?.order_id);
   // A friend added something after the order was shown, so it has to be shown again before a yes can count.
@@ -181,6 +183,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
         {status === 'submitted' && <p className="thinking"><i /><i /><i />Genie is thinking</p>}
         {error && <p className="error" role="alert">That didn’t go through. <button className="link" onClick={() => regenerate()}>Try again</button></p>}
         {awaitingYes && <div className="ideas">{outdated ? <button className="yes" onClick={() => send('Check out')}>See the updated order</button> : <button className="yes" onClick={() => send('Yes')}>Yes</button>}<button onClick={() => send('No, show me something else')}>Something else</button></div>}
+        {offered && <div className="ideas"><button className="yes" onClick={() => send('Yes, that one')}>Yes, that one</button><button onClick={() => send('No, show me something else')}>Something else</button></div>}
         {awaitingYes && <Friends group={group} onGroup={onGroup} />}
         {live && <section className="slip track" aria-label="Live order"><header><b>{live.restaurant.name}</b><span>{live.minutes_left} min left</span></header><Route status={live.status} /></section>}
         <div ref={end} />
