@@ -333,6 +333,8 @@ const YES_FILLER = new Set('yes yep yeah yup y ya haan han haa ha ok okay sure c
 export function isAffirmative(text: string): boolean {
   const t = text.trim().toLowerCase().replace(/👍\p{Emoji_Modifier}?/gu, ' 👍 ').replace(/['’]/g, '').replace(/[.!,]+/g, ' ').replace(/\s+/g, ' ').replace(/\bgo for it\b/, 'go ahead').trim();
   if (/^(?:ok |okay )?go$/.test(t)) return true;
+  const enough = t.match(/^(?:(?:no|ok|okay) )?(?:(?:i )?(?:dont|do not|no) (?:want|need)(?: for)? anything else|nothing else|thats (?:all|it)|bas|(?:kuch )?aur (?:kuch )?nahi(?: chahiye)?) (.+)$/); // "nothing else, place it"
+  if (enough) return isAffirmative(enough[1]);
   if (/^hm+ /.test(t) && /\b(?:yes|haan|go ahead|place|confirm|order)\b/.test(t)) return isAffirmative(t.replace(/^hm+ /, '')); // "hmm ok" is not sure yet
   if (/^(?:(?:ok|okay|and|so) )*(?:is|are|was|will|did)\b|^do (?!it\b)|\bdo (?:kar|de|do|kardo)\b/.test(t)) return false;
   return t.length > 0 && YES.test(t) && t.split(' ').every((w) => YES_FILLER.has(w));

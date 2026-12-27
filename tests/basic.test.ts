@@ -207,6 +207,14 @@ describe('basic mode', () => {
     expect(await c.cart()).toMatch(/^2 idli[^,]*$/);
     expect(await c.say('for 4 people, 500 max')).toMatch(/That is ₹[\d,]+ over your ₹500/);
   });
+  it('trades a dish for something else, and keeps the rest', async () => {
+    const c = await chat();
+    await c.say('2 masala dosa and 1 idli');
+    expect(await c.say('swap the dosa for something else')).toMatch(/I swapped \*\*Masala Dosa/);
+    expect(await c.cart()).toMatch(/1 idli/);
+    expect(await c.cart()).toMatch(/2 (?!masala dosa)/);
+    expect(await c.say('that is all, place it')).toMatch(/is placed with/);
+  });
   it('repeats a whole order', async () => {
     const c = await chat();
     await c.say('masala dosa for 2'); await c.say('add idli'); await c.say('yes');

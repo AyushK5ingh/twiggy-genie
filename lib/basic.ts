@@ -301,6 +301,8 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   }
   if (last && (swapAll || offer) && refused && !wanted.length && !r.count && !isAsking(text)) return show('OK, I kept your cart.');
   if (offer && !last && refused && !wanted.length && !tweaks(t) && !isAsking(text)) return r.count ? `Would you like ${r.count.n} × **${offer[1]}** from **${offer[2]}**? Reply **yes**, or name another dish.` : 'No problem. Which dish or cuisine would you like instead?';
+  // "Will that empty my cart?" right after "Should I replace it?"
+  if (last && swapAll && isAsking(text) && /\b(?:empty|clear|remove|replace|lose|delete|gone|khali|hat)\w*\b/.test(t)) return `Yes. If you say yes, ${listed(items)} would go. Nothing has changed so far. Should I replace it with ${swapAll[1]} from **${swapAll[2]}**?`;
   const limit = lastReply.match(LIMIT);
   if (limit && !r.dishes.length && (takesIt(t) || r.count?.how === 'set')) return respond([...before, { role: 'assistant', text: '' }, { role: 'user', text: r.count ? `${r.count.n} ${limit[1].replace(/^\d+ /, '')}` : limit[1] }], call, cart);
   if (lastReply.includes(LISTED) && !r.dishes.length) {
@@ -414,8 +416,10 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
 
   // ---------------------------------------------------------------- changes
 
-  const leaves = r.dishes.some((d) => d.act === 'drop' && !d.soft && lineFor(d)); // "remove the prawn, too costly" is not a wish for a cheaper prawn
-  if (tweaks(t) && !leaves && !wanted.some((d) => d.act === 'add') && (last || offer)) return tweak();
+  /** "Change the dosa to something cheaper" wants a dish back. "Remove the prawn, too costly" does not. */
+  const trade = wanted.length === 0 && r.dishes.some((d) => d.act === 'drop' && !d.soft && lineFor(d)) && /\b(?:something|kuch|another|koi)\b/.test(t) && (tweaks(t) || r.swap === 'named');
+  const leaves = !trade && r.dishes.some((d) => d.act === 'drop' && !d.soft && lineFor(d)); // "remove the prawn, too costly" is not a wish for a cheaper prawn
+  if ((trade || tweaks(t)) && !leaves && !wanted.some((d) => d.act === 'add') && (last || offer)) return tweak();
   if (r.count && !r.dishes.length && (last || !(f.max_price || r.people))) return count(r.count);
   if (r.dishes.length) return dishes();
   if (last && f.max_price && !f.cuisine && !wantsAMeal(text)) {
@@ -533,7 +537,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   async function tweak(): Promise<string> {
     // The dish they mean: the one they name, else the one we offered, else the one the chat is about.
     const pointed = r.dishes.map(lineFor).find(Boolean);
-    if ((last && OTHER(t) && /\b(?:add|also|bhi|too|aur bhi)\b/.test(t)) || (offer && last && OTHER(t))) return more();
+    if ((last && !trade && OTHER(t) && /\b(?:add|also|bhi|too|aur bhi)\b/.test(t)) || (offer && last && OTHER(t))) return more();
     const offered = offer && !pointed ? await find(offer[1], offer[2]) : undefined;
     const line = offered ? undefined : pointed ?? last;
     const now = line ? { name: line.name, price: line.unit_price, spice: line.spice_level, id: line.dish_id, eta: cart.eta_minutes, quantity: line.quantity }
@@ -550,8 +554,9 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     let words = named?.words ?? askedFor?.words;
     if (words && !has(now.name, words) && !named) words = undefined;
     if (words && !named && down.some((d) => has(d, words!))) words = undefined;
+    if (trade && !CHEAPER(t) && !CHEAP(t)) words = undefined; // "something else instead of the dosa" is not another dosa
     const kind = named?.kind ?? r.kind ?? (words ? askedFor?.kind : undefined);
-    const cheaper = CHEAPER(t) || (!OTHER(t) && !MILDER(t) && !HOTTER(t) && !FASTER(t));
+    const cheaper = CHEAPER(t) || (!trade && !OTHER(t) && !MILDER(t) && !HOTTER(t) && !FASTER(t));
     if (cheaper) want.max_price = Math.min(want.max_price ?? Infinity, now.price - 1);
     if (MILDER(t)) { want.max_spice = now.spice - 1; want.min_spice = undefined; }
     if (HOTTER(t)) { want.min_spice = now.spice + 1; want.max_spice = undefined; }
@@ -559,7 +564,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     const kept = line ? items.filter((i) => i !== line) : [];
     const impossible = (want.max_spice ?? 0) < 0 || (want.min_spice ?? 0) > 5 || (want.max_price ?? 1) < 1 || (want.max_eta_minutes ?? 1) < 1;
     let pick: any;
-    for (const w of impossible ? [] : words && !named ? [words, undefined] : [words]) {
+    for (const w of impossible ? [] : words && (!named || trade) ? [words, undefined] : [words]) {
       if (pick) break;
       const options = kept.length ? await fromHere(w ?? [], want, kind) : (await search(w?.join(' '), want, 20, kind)).options;
       if (!w && !want.cuisine) options.sort(mealsFirst);
