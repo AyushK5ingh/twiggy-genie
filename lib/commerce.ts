@@ -24,7 +24,7 @@ export type Ctx = {
 };
 
 const limits = (ctx: Ctx, extraAllergens?: string[]) =>
-  tighten(tighten(ctx.user, ctx.stated), { allergens: normalizeAllergens(extraAllergens) });
+  tighten(tighten(tighten(ctx.user, ctx.stated), { allergens: ctx.user.group_allergens }), { allergens: normalizeAllergens(extraAllergens) });
 
 // ------------------------------------------------------------------ catalogue
 
@@ -341,6 +341,7 @@ export async function placeOrder(ctx: Ctx, input: { confirmation_id: string; ack
       values (${id}, ${user.id}, ${conf.id}, ${restaurant.id}, ${tx.json(view.items as never)}, ${total}, ${user.address}, ${view.eta_minutes}, 'PLACED')`;
     await tx`insert into order_events (order_id, status, at) select id, 'PLACED', placed_at from orders where id=${id}`;
     await tx`delete from cart_items where user_id=${user.id}`;
+    await tx`update groups set closed=true, order_id=${id} where user_id=${user.id} and not closed`;
     return { order: id };
   });
   if ('error' in result) throw result.error;

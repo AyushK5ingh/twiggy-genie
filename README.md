@@ -4,12 +4,19 @@ Order food by asking. Genie finds a dish, checks it against your diet, allergies
 
 Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy Genie)**.
 
-- **Live app:** LIVE_URL (press **Try it as a guest**, no sign-up needed)
-- **MCP server:** `LIVE_URL/mcp`
-- **Run the evals yourself:** `LIVE_URL/evals`
+- **Live app:** https://twiggy-genie-theta-six.vercel.app (press **Try it as a guest**, no sign-up needed)
+- **MCP server:** `https://twiggy-genie-theta-six.vercel.app/mcp`
+- **Run the evals yourself:** `https://twiggy-genie-theta-six.vercel.app/evals`
 - **Design and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
-## What is built
+## Test logins
+
+- **Web:** press **Try it as a guest**. Every press makes a new, separate account (vegetarian, peanut allergy, Bengaluru, ₹500 budget). You can also sign up with any email. No email is sent.
+- **MCP and API:** `POST /api/eval/token` makes a fresh user with any profile, as shown below.
+
+## Feature status
+
+Everything in this table is built and running on the live site.
 
 | Requirement | Where |
 |---|---|
@@ -22,7 +29,17 @@ Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy 
 | G1 Streaming and tool trace | Tap a step in the chat to see its input and output |
 | G2 "My usual" | Taken from real past orders, not from the model's memory |
 | G3 Live tracking | Server-sent events, pushed into the chat |
-| Bonus | Voice in and out, Hinglish, suggestions by time of day |
+| Bonus: group orders | Friends add dishes from a shared link, no account needed: `lib/group.ts`, `components/GroupPage.tsx` |
+| Bonus: voice, Hinglish, time of day | Voice in and out where the browser supports it, Hinglish requests, suggestions by time of day |
+
+## Order with friends
+
+Ask for a dish, then press **Order with friends** and share the link. A friend opens it, gives a name, diet and allergies, and adds dishes from the same restaurant.
+
+- Everyone's allergies apply to the whole order, in the chat and for MCP clients too. If a dish already in the cart is unsafe for a new friend, the order is refused until it is removed.
+- Friends cannot see your address or anyone else's allergies. They can remove only what they added.
+- Only you can place the order. If a friend changes the cart after the preview, Genie has to show it again.
+- A link works for 3 hours or until you order, for up to 10 friends.
 
 ## Use it from Claude, Cursor or MCP Inspector
 
@@ -32,7 +49,7 @@ Get a token in either way:
 2. Or create a fresh test user:
 
 ```bash
-curl -X POST LIVE_URL/api/eval/token -H 'content-type: application/json' \
+curl -X POST https://twiggy-genie-theta-six.vercel.app/api/eval/token -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # {"token":"twg_..."}
 ```
@@ -40,20 +57,20 @@ curl -X POST LIVE_URL/api/eval/token -H 'content-type: application/json' \
 Then try it with MCP Inspector:
 
 ```bash
-npx @modelcontextprotocol/inspector --cli LIVE_URL/mcp --transport http \
+npx @modelcontextprotocol/inspector --cli https://twiggy-genie-theta-six.vercel.app/mcp --transport http \
   --header "Authorization: Bearer twg_..." --method tools/list
 ```
 
 Or add it to Cursor (`~/.cursor/mcp.json`):
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "LIVE_URL/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-genie-theta-six.vercel.app/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
 ```
 
 Or add it to Claude Desktop (`claude_desktop_config.json`):
 
 ```json
-{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "LIVE_URL/mcp", "--header", "Authorization:${AUTH}"], "env": { "AUTH": "Bearer twg_..." } } } }
+{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "https://twiggy-genie-theta-six.vercel.app/mcp", "--header", "Authorization:${AUTH}"], "env": { "AUTH": "Bearer twg_..." } } } }
 ```
 
 Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
@@ -74,13 +91,30 @@ All 40 sample requests plus 6 harder ones of our own (`data/extra-intents.json`)
 | Time per reply | 0.01 s median, 0.03 s 95th percentile |
 | Tokens per task | 0 |
 | Cost | ₹0 (free tiers) |
-| Answered by | basic |
+| Answered by | basic mode, no AI |
 
 These requests were used while building the rules in basic mode, so read this as a regression test, not as proof that it understands any request.
 
 ### With an AI model
 
-Not run yet. Press **Run** on the `/evals` page to run it with whichever model is configured.
+31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 with free Gemini and Groq keys.
+
+| Metric | Result |
+|---|---|
+| Tasks passed | 28 of 31 (90%) |
+| Constraint violations | 0 |
+| Tool calls per task | 3.5 |
+| Time per reply | 0.61 s median, 10.90 s 95th percentile |
+| Tokens per task | 5,438 |
+| Cost | ₹0 (free tiers) |
+| Answered by | Gemini Flash-Lite by Google; GPT-OSS 120B and 20B, open models by OpenAI, running on Groq; basic mode, no AI |
+
+The free limits ran out during the run, so the score mixes two things:
+
+- **An AI model answered 16 tasks and passed 13.** All three failures (#7, #9 and #23) were the same mistake: a Groq model asked which dish or cuisine the user wanted, when "jain food, gluten free" was enough to search.
+- **Basic mode answered the other 15 and passed all of them.** This is also why the median time is so low.
+
+After this run two things changed. The instructions now give those requests as examples. If a model still asks when the request has enough to search for, code tells it once to search first. The table is from before those changes. You can run it again on the `/evals` page.
 
 ## Run it locally
 
@@ -98,7 +132,15 @@ TEST_DATABASE_URL=postgres://... npm test
 
 ## Free models
 
-Genie uses whichever of these keys are set, in this order: `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`. When one hits its limit, the next one takes over in the middle of the task. When all are used up, basic mode takes over, and the chat says so.
+Genie uses whichever of these keys are set, in this order. The chat shows which model wrote each reply.
+
+| Key | Models |
+|---|---|
+| `GEMINI_API_KEY` | Gemini Flash-Lite, then Gemini Flash, by Google |
+| `GROQ_API_KEY` | GPT-OSS 120B, then 20B. OpenAI made these open models, and Groq runs them. OpenAI's own service is not used. |
+| `OPENROUTER_API_KEY` | A free model chosen by OpenRouter |
+
+When one hits its limit, the next one takes over in the middle of the task. When all are used up, basic mode takes over, and the chat says so.
 
 ## Known limits
 
@@ -108,6 +150,6 @@ Genie uses whichever of these keys are set, in this order: `GEMINI_API_KEY`, `GR
 - Other MCP clients decide for themselves when their user said yes. Our server still demands a preview, an unused confirmation id and an unchanged cart. In Genie, code also checks the user's own message.
 - `is_open` decides whether a restaurant takes orders. `open_hours` is shown but not enforced.
 
-## How AI was used
+## AI usage log
 
 Claude Code wrote most of the code from the brief, along with the tests and these documents. The commits say so. The dataset is AccioJob's.

@@ -11,6 +11,8 @@ export type Order = {
   deliver_to: string; minutes_left: number; can_cancel: boolean; history: { status: string; at: string }[];
 };
 
+export type Group = { code: string; friends: string[]; items: { dish_id: string; name: string; quantity: number; added_by: { member_id: string; name: string; quantity: number }[] }[] };
+
 export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
   const res = await fetch(path, { method, headers: data ? { 'content-type': 'application/json' } : undefined, body: data ? JSON.stringify(data) : undefined });
   const out = await res.json().catch(() => ({}));

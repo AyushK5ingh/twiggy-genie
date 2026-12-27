@@ -1,5 +1,6 @@
 'use client';
 
+import { modelLabel } from '@/lib/model-label';
 import { useRef, useState } from 'react';
 import extra from '@/data/extra-intents.json';
 import intents from '@/data/intents.json';
@@ -48,7 +49,7 @@ export default function Evals() {
           <div><b>{Math.round(s.tokens_per_task).toLocaleString('en-IN')}</b>tokens per task</div>
         </div>
       )}
-      {s && <p className="hint">Answered by {s.models.join(', ') || 'nothing'}</p>}
+      {s && <p className="hint">Answered by {s.models.map(modelLabel).join('; ') || 'nothing'}</p>}
       {results.map((r) => (
         <details key={r.id} className="case">
           <summary><span className={r.passed ? 'pass' : 'fail'}>{r.passed ? 'Pass' : 'Fail'}</span> #{r.id} {r.text}</summary>

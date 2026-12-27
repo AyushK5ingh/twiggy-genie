@@ -5,6 +5,9 @@ import { POST as mcpRoute } from '../app/mcp/route';
 import { POST as chatRoute } from '../app/api/chat/route';
 import { POST as evalToken } from '../app/api/eval/token/route';
 import { PUT as putMe } from '../app/api/me/route';
+import { POST as groupOpen } from '../app/api/group/route';
+import { POST as groupJoin } from '../app/api/group/[code]/join/route';
+import { POST as groupItems } from '../app/api/group/[code]/items/route';
 import { db } from '../lib/db';
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://twiggy@localhost:5432/twiggy_test';
@@ -256,5 +259,57 @@ describe('Genie without a model', () => {
       expect(r.text).toMatch(expected);
       chat.push(msg('assistant', r.text), msg('user', 'yes'));
     }
+  });
+});
+
+describe('group orders', () => {
+  const at = (code: string) => ({ params: Promise.resolve({ code }) });
+  const join = async (code: string, who: Json) => {
+    const res = await groupJoin(json(`/api/group/${code}/join`, who), at(code));
+    return { status: res.status, view: await res.json(), cookie: (res.headers.get('set-cookie') ?? '').split(';')[0] };
+  };
+  const change = async (code: string, cookie: string, dish_id: string, by = 1) => {
+    const req = json(`/api/group/${code}/items`, { dish_id, change: by }); req.headers.set('cookie', cookie);
+    return (await groupItems(req, at(code))).json();
+  };
+  const start = async (profile: Json, query: string) => {
+    const host = await connect(profile);
+    const found = await host.call('search_restaurants', { query, limit: 1 });
+    await host.call('add_to_cart', { dish_id: found.restaurants[0].matching_dishes[0].dish_id });
+    const { group } = await (await groupOpen(json('/api/group', {}, host.token), {})).json();
+    return { ...host, code: group.code as string };
+  };
+
+  it('lets a friend add a dish, and closes when the host orders', async () => {
+    const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+    const riya = await join(host.code, { name: 'Riya <b>', diet: 'veg', allergens: [] });
+    expect(riya.view.me.name).toBe('Riya b');
+    expect(riya.view.menu.length).toBeGreaterThan(0);
+    expect(riya.view.menu.every((d: Json) => d.veg_type === 'veg')).toBe(true);
+    expect(JSON.stringify(riya.view)).not.toMatch(/address|token|allergen/i);
+    const added = await change(host.code, riya.cookie, riya.view.menu[0].dish_id);
+    expect(added.items.find((i: Json) => i.added_by.length).added_by[0]).toMatchObject({ name: 'Riya b', quantity: 1 });
+    const preview = await host.call('preview_order');
+    expect(preview.items).toHaveLength(2);
+    expect((await host.call('place_order', { confirmation_id: preview.confirmation_id })).order_id).toMatch(/^TWG-/);
+    expect((await change(host.code, riya.cookie, riya.view.menu[0].dish_id)).error.code).toBe('GROUP_CLOSED');
+  });
+
+  it("applies a friend's allergy to the whole order, for every client", async () => {
+    const host = await start({ diet: 'veg', allergens: [], city: 'Mumbai' }, 'paneer biryani');
+    const before = await host.call('preview_order');
+    await join(host.code, { name: 'Sam', diet: 'veg', allergens: ['dairy'] });
+    expect((await host.call('place_order', { confirmation_id: before.confirmation_id })).error.code).toBe('CART_UNSAFE');
+    expect((await host.call('search_restaurants', { query: 'paneer' })).total_matching_dishes).toBe(0);
+  });
+
+  it('keeps friends within their own diet and their own dishes', async () => {
+    const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+    const mine = (await host.call('view_cart')).items[0].dish_id;
+    const veg = await join(host.code, { name: 'Asha', diet: 'veg' });
+    expect((await change(host.code, veg.cookie, mine)).error.code).toBe('DIET_BLOCKED');
+    expect((await change(host.code, veg.cookie, mine, -1)).error.code).toBe('NOT_YOURS');
+    expect((await change(host.code, '', mine)).error.code).toBe('NOT_IN_GROUP');
+    expect((await join('nope', { name: 'X' })).status).toBe(404);
   });
 });

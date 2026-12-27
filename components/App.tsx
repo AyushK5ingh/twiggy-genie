@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { api, type Cart, type Order, type Profile } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type Cart, type Group, type Order, type Profile } from './api';
 import { Chat } from './Chat';
 import { SidePanel } from './SidePanel';
 import { ProfileDialog } from './ProfileDialog';
@@ -14,6 +14,9 @@ export function App() {
   const [editing, setEditing] = useState(false);
   const [panel, setPanel] = useState(false);
   const [chatKey, setChatKey] = useState(0);
+  const [group, setGroup] = useState<Group | null>(null);
+  const [news, setNews] = useState<string[]>([]);
+  const seen = useRef<Group | null>(null);
 
   const refresh = useCallback(async () => {
     const [c, o] = await Promise.all([api<Cart>('/api/cart'), api<{ orders: Order[] }>('/api/orders')]);
@@ -23,6 +26,22 @@ export function App() {
 
   useEffect(() => { api<{ user: Profile }>('/api/me').then((r) => setUser(r.user)).catch(() => setUser(null)); }, []);
   useEffect(() => { if (user) refresh().catch(() => {}); }, [user, refresh]);
+
+  // While a group link is open, bring in what friends add and mention it in the chat.
+  const takeGroup = useCallback((next: Group | null) => {
+    const before = seen.current;
+    seen.current = next; setGroup(next);
+    if (!before || !next || before.code !== next.code) return;
+    const lines = next.friends.slice(before.friends.length).map((f) => `${f} joined your order`);
+    const had = (dish: string, member: string) => before.items.find((i) => i.dish_id === dish)?.added_by.find((a) => a.member_id === member)?.quantity ?? 0;
+    for (const i of next.items) for (const a of i.added_by) if (a.quantity > had(i.dish_id, a.member_id)) lines.push(`${a.name} added ${i.name}`);
+    if (lines.length) setNews((n) => [...n, ...lines]);
+    if (JSON.stringify(before.items) !== JSON.stringify(next.items)) refresh().catch(() => {});
+  }, [refresh]);
+  const checkGroup = useCallback(() => api<{ group: Group | null }>('/api/group').then((r) => takeGroup(r.group)).catch(() => {}), [takeGroup]);
+  const switchGroup = useCallback(async (open: boolean) => { takeGroup((await api<{ group: Group | null }>('/api/group', open ? 'POST' : 'DELETE')).group); }, [takeGroup]);
+  useEffect(() => { if (user) checkGroup(); }, [user, checkGroup]);
+  useEffect(() => { if (!group) return; const t = setInterval(() => { if (!document.hidden) checkGroup(); }, 4000); return () => clearInterval(t); }, [group?.code, checkGroup]); // eslint-disable-line
 
   const updateOrder = useCallback((order: Order) => setOrders((list) => [order, ...list.filter((o) => o.order_id !== order.order_id)]), []);
 
@@ -44,12 +63,12 @@ export function App() {
           {live ? 'Order' : 'Cart'}{count > 0 && <span className="badge">{count}</span>}
         </button>
       </header>
-      <Chat key={chatKey} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => setChatKey((k) => k + 1)} />
-      <SidePanel open={panel} onClose={() => setPanel(false)} cart={cart} setCart={setCart} orders={orders} onOrder={updateOrder} />
+      <Chat key={chatKey} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => { setNews([]); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} />
+      <SidePanel open={panel} onClose={() => setPanel(false)} cart={cart} setCart={setCart} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
       {editing && (
         <ProfileDialog user={user} onClose={() => setEditing(false)}
           onSaved={(u) => { setUser(u); setEditing(false); }}
-          onLogout={async () => { await api('/api/auth/logout', 'POST'); setEditing(false); setCart(null); setOrders([]); setUser(null); }} />
+          onLogout={async () => { await api('/api/auth/logout', 'POST'); setEditing(false); setCart(null); setOrders([]); takeGroup(null); setUser(null); }} />
       )}
     </div>
   );

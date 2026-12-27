@@ -4,11 +4,14 @@ import { z } from 'zod';
 import { db, rateLimit } from './db';
 import { DIETS, normalizeAllergens, type Diet } from './domain';
 import { AppError } from './errors';
+import { GROUP_ALLERGENS } from './group';
 import { resolveArea, resolveCity } from './places';
 
 export type User = {
   id: string; email: string | null; name: string; diet: Diet; allergens: string[]; city: string; area: string;
   address: string; lat: number; lng: number; budget: number | null; kind: string;
+  /** Allergies of friends in an open group order. They apply to the whole cart. */
+  group_allergens?: string[];
 };
 
 const SESSION_COOKIE = 'twiggy_session';
@@ -101,7 +104,7 @@ export async function userFrom(req: Request, { allowCookie = true } = {}): Promi
   if (!token) return null;
   const sql = await db();
   const [user] = await sql<User[]>`
-    select u.id, u.email, u.name, u.diet, u.allergens, u.city, u.area, u.address, u.lat, u.lng, u.budget, u.kind
+    select u.id, u.email, u.name, u.diet, u.allergens, u.city, u.area, u.address, u.lat, u.lng, u.budget, u.kind, ${sql.unsafe(GROUP_ALLERGENS)} as group_allergens
     from tokens t join users u on u.id = t.user_id where t.hash = ${sha256(token)} and t.expires_at > now()`;
   return user ?? null;
 }
@@ -114,5 +117,6 @@ export async function requireUser(req: Request): Promise<User> {
 
 export async function logout(req: Request) {
   const token = tokenFrom(req, true);
-  if (token) await (await db())`delete from tokens where hash=${sha256(token)}`;
+  const sql = await db(); // kept on its own line: the production build breaks (await db())`...`
+  if (token) await sql`delete from tokens where hash=${sha256(token)}`;
 }

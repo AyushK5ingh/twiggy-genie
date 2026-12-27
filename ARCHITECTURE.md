@@ -27,6 +27,7 @@ A language model can be talked into things. So nothing that matters depends on t
 | "No peanuts" said in chat | Read from the user's own words by code (`statedConstraints`) and enforced for that chat. |
 | Never order without a yes | `place_order` needs a confirmation id from `preview_order`. |
 | Ask again above ₹2,000 or over budget | The first `place_order` is refused and recorded. Only a later call can succeed. |
+| A friend's allergy counts too | In a group order, friends' allergies are loaded with the host's profile, so every check above applies them. |
 | Ignore planted instructions | Instruction-like sentences are removed from descriptions. More importantly, no tool accepts an address or a user id, so there is nothing for an injection to change. |
 
 ## Why the confirmation id lives in code
@@ -48,7 +49,7 @@ Each turn the agent gets the profile, cart and pending preview fresh from the da
 
 ## Data
 
-`users`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_events`, `rate_limits`. Orders store a copy of the dishes and prices, so later menu changes do not rewrite history. Tokens are random and only their SHA-256 hash is stored. Passwords use scrypt.
+`users`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_events`, `rate_limits`, and for group orders `groups`, `group_members`, `group_picks`. Orders store a copy of the dishes and prices, so later menu changes do not rewrite history. Tokens are random and only their SHA-256 hash is stored. Passwords use scrypt.
 
 **Delivery time** = longest preparation time in the cart + travel. Travel is straight-line distance × 1.3 at 25 km/h.
 
@@ -60,6 +61,7 @@ Each turn the agent gets the profile, cart and pending preview fresh from the da
 - **Stateless MCP.** Every request carries its token, so any server instance can answer. There are no server-to-client messages.
 - **One model call per step.** Running the loop ourselves lets a different provider pick up in the middle of a task.
 - **Basic mode.** Free quotas run out. A small rule-based agent on the same tools keeps the demo usable, and it doubles as an eval baseline.
+- **A group order is the host's own cart.** Friends add to it through the same `addToCart` function, so there is no second set of rules to keep in step. Friends get a random token for one group only, never the host's session. The page checks for changes every 4 seconds, which is simpler than a socket on serverless hosting.
 - **Budget needs a second yes, not a hard block.** People go over budget on purpose. They should not do it by accident.
 
 ## What broke, and what changed
@@ -70,8 +72,10 @@ Each turn the agent gets the profile, cart and pending preview fresh from the da
 - **An allergy was forgotten in a long chat.** Only the last 16 messages were kept, and the allergy check read the same shortened list. It now reads everything the user has said, and a test covers it.
 - **The order doubled when a free quota ran out.** Basic mode started the request again and added a second dish. It now finishes the cart the model had already filled.
 - **Changing the cart after the preview got stuck.** The old confirmation was correctly refused, but basic mode never made a new one. It now shows the changed order and asks again.
+- **The model asked when it should have acted.** With real models, 3 of 31 evals failed because Groq answered "jain food, gluten free" with "What would you like to order?". The instructions now say that any one detail is enough, with that request as an example. Code also checks: if the request has something to search for and the model asks anyway, it is told once to search.
+- **A model prepared an order but did not show it.** The smallest Groq model called `preview_order` and then replied "What would you like to order?". A "yes" to that would have confirmed an order the user never saw. Code now adds the order to the reply whenever the model leaves out the total.
 - **Free providers disagree on details.** Some refuse a model's own reasoning when it is sent back, or tools without parameters. Genie now sends the plainest form to all of them.
 
 ## Next
 
-Maps-based travel times, OAuth for MCP clients, group carts, and a larger eval set written by someone who has not seen the code.
+Maps-based travel times, OAuth for MCP clients, splitting a group bill, and a larger eval set written by someone who has not seen the code.
