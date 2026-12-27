@@ -104,4 +104,4 @@ erDiagram
 
 ## Next
 
-Maps-based travel times, OAuth for MCP clients, splitting a group bill, and a larger eval set written by someone who has not seen the code.
+Maps-based travel times, OAuth for MCP clients, and a larger eval set written by someone who has not seen the code.
