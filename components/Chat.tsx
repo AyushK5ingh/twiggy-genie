@@ -1,0 +1,169 @@
+'use client';
+
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport, type UIMessage } from 'ai';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { rupees, type Order, type Profile } from './api';
+import { STAGES } from './SidePanel';
+
+type Any = Record<string, any>;
+
+/** Only bold and lists, so nothing in a reply can become markup. */
+function Rich({ text }: { text: string }) {
+  const inline = (s: string): ReactNode[] => s.split(/\*\*(.+?)\*\*/g).map((t, i) => (i % 2 ? <b key={i}>{t}</b> : <Fragment key={i}>{t}</Fragment>));
+  return text.trim().split(/\n{2,}/).map((block, i) => {
+    const lines = block.split('\n');
+    const items = lines.filter((l) => /^\s*[-*•]\s+/.test(l));
+    const prose = lines.filter((l) => !/^\s*[-*•]\s+/.test(l));
+    return (
+      <Fragment key={i}>
+        {prose.length > 0 && <p>{prose.map((l, j) => <Fragment key={j}>{j > 0 && <br />}{inline(l)}</Fragment>)}</p>}
+        {items.length > 0 && <ul>{items.map((l, j) => <li key={j}>{inline(l.replace(/^\s*[-*•]\s+/, ''))}</li>)}</ul>}
+      </Fragment>
+    );
+  });
+}
+
+const DOING: Record<string, string> = {
+  search_restaurants: 'Searching restaurants', get_menu: 'Reading the menu', add_to_cart: 'Updating your cart', view_cart: 'Checking your cart',
+  preview_order: 'Preparing your order', place_order: 'Placing your order', track_order: 'Checking your order', cancel_order: 'Cancelling your order',
+};
+
+function outcome(name: string, out: Any): string {
+  if (out.error) return out.error.code === 'SECOND_CONFIRMATION_REQUIRED' ? 'needs a second yes' : out.error.code.toLowerCase().replaceAll('_', ' ');
+  if (name === 'search_restaurants') return `${out.total_matching_dishes} safe dishes${out.excluded_for_safety.allergen + out.excluded_for_safety.diet ? `, ${out.excluded_for_safety.allergen + out.excluded_for_safety.diet} left out as unsafe` : ''}`;
+  if (name === 'get_menu') return `${out.dishes.length} dishes`;
+  if (name === 'add_to_cart' || name === 'view_cart') {
+    const n = out.items.reduce((s: number, i: Any) => s + i.quantity, 0);
+    return `${n} item${n === 1 ? '' : 's'}, ${rupees(out.total)}`;
+  }
+  if (name === 'preview_order') return `${rupees(out.total)}, waiting for your yes`;
+  return String(out.status ?? 'done').toLowerCase().replaceAll('_', ' ');
+}
+
+function ToolStep({ part }: { part: Any }) {
+  const done = part.state === 'output-available';
+  return (
+    <details className="step">
+      <summary><span className={done ? (part.output?.error ? 'dot stop' : 'dot ok') : 'dot busy'} />{DOING[part.toolName] ?? part.toolName}{done && <small>{outcome(part.toolName, part.output ?? {})}</small>}</summary>
+      <pre>{part.toolName}({JSON.stringify(part.input, null, 1)})</pre>
+      {done && <pre>{JSON.stringify(part.output, null, 1).slice(0, 3000)}</pre>}
+    </details>
+  );
+}
+
+function ideas(user: Profile): string[] {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+  const byTime = h >= 5 && h < 11 ? 'Idli or dosa for breakfast, quick delivery' : h < 16 && h >= 11 ? 'A light lunch under ₹300' : h < 19 && h >= 16 ? 'Something to snack on with chai' : 'Dinner for two under ₹600';
+  return [byTime, user.diet === 'nonveg' ? 'Chicken biryani for two' : 'Something spicy under ₹300 in 30 minutes', 'Kuch meetha chahiye, ₹200 ke andar'];
+}
+
+/** Voice through the browser's own speech tools, so it costs nothing. */
+function useVoice(onText: (t: string) => void) {
+  const [listening, setListening] = useState(false);
+  const rec = useRef<Any | null>(null);
+  const Speech = typeof window === 'undefined' ? undefined : (window as Any).SpeechRecognition ?? (window as Any).webkitSpeechRecognition;
+  const toggle = () => {
+    if (listening) { rec.current?.stop(); return; }
+    const r = new Speech();
+    r.lang = 'en-IN'; r.interimResults = false;
+    r.onresult = (e: Any) => onText(e.results[0][0].transcript);
+    r.onend = () => setListening(false);
+    r.onerror = () => setListening(false);
+    rec.current = r; r.start(); setListening(true);
+  };
+  return { supported: Boolean(Speech), listening, toggle };
+}
+
+export function Chat({ user, onChange, live, onOrder, onNew }: { user: Profile; onChange: () => Promise<void>; live?: Order; onOrder: (o: Order) => void; onNew: () => void }) {
+  const [input, setInput] = useState('');
+  const [speak, setSpeak] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [updates, setUpdates] = useState<{ after: number; text: string }[]>([]);
+  const end = useRef<HTMLDivElement>(null);
+  const count = useRef(0);
+  const transport = useMemo(() => new DefaultChatTransport({ api: '/api/chat' }), []);
+  const { messages, sendMessage, status, error, stop, regenerate } = useChat({
+    transport,
+    onFinish: ({ message }: { message: UIMessage }) => {
+      onChange().catch(() => {});
+      if (speak && 'speechSynthesis' in window) {
+        const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ').replace(/[*_#]/g, '').replace(/₹(\d)/g, 'rupees $1');
+        const say = new SpeechSynthesisUtterance(text);
+        say.lang = 'en-IN';
+        speechSynthesis.cancel(); speechSynthesis.speak(say);
+      }
+    },
+  });
+  count.current = messages.length;
+  const busy = status === 'submitted' || status === 'streaming';
+  const send = (text: string) => { if (text.trim() && !busy) { sendMessage({ text: text.trim() }); setInput(''); } };
+  const voice = useVoice((t) => send(t));
+
+  useEffect(() => setMounted(true), []);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [messages, updates, status]);
+
+  // Live tracking: each new stage is pushed into the chat.
+  const liveId = live?.order_id;
+  useEffect(() => {
+    if (!liveId) return;
+    const source = new EventSource(`/api/orders/${liveId}/events`);
+    let last = '';
+    source.onmessage = (e) => {
+      const o = JSON.parse(e.data) as Order;
+      onOrder(o);
+      if (last && last !== o.status) {
+        const line = { ACCEPTED: 'accepted your order', PREPARING: 'is cooking your food', OUT_FOR_DELIVERY: 'has handed your food to the rider', DELIVERED: '’s order has been delivered. Enjoy!' }[o.status];
+        if (line) setUpdates((u) => [...u, { after: count.current, text: `${o.restaurant.name}${line.startsWith('’') ? '' : ' '}${line}` }]);
+      }
+      last = o.status;
+      if (['DELIVERED', 'CANCELLED'].includes(o.status)) source.close();
+    };
+    return () => source.close();
+  }, [liveId, onOrder]);
+
+  const last = messages.at(-1) as Any | undefined;
+  const awaitingYes = !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
+    && !last.parts.some((p: Any) => p.toolName === 'place_order' && p.output?.order_id);
+  const model = last?.parts?.find((p: Any) => p.type === 'data-model')?.data.model as string | undefined;
+  const updatesAt = (i: number) => updates.filter((u) => u.after === i).map((u, k) => <p key={`${i}-${k}`} className="update" role="status">{u.text}</p>);
+
+  return (
+    <main className="chat">
+      <div className="log" aria-live="polite">
+        {messages.length === 0 && (
+          <div className="empty">
+            <h1>{user.name !== 'Guest' ? `Hungry, ${user.name}?` : 'What are you hungry for?'}</h1>
+            <p className="hint">Ask in English or Hinglish. Nothing is ordered until you say yes.</p>
+            {mounted && <div className="ideas">{ideas(user).map((t) => <button key={t} onClick={() => send(t)}>{t}</button>)}</div>}
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <Fragment key={m.id}>
+            {updatesAt(i)}
+            <div className={`msg ${m.role}`}>
+              {(m.parts as Any[]).map((p, j) => (p.type === 'text' ? (p.text.trim() ? <div key={j} className="bubble"><Rich text={p.text} /></div> : null) : p.type === 'dynamic-tool' ? <ToolStep key={j} part={p} /> : null))}
+            </div>
+          </Fragment>
+        ))}
+        {updatesAt(messages.length)}
+        {status === 'submitted' && <p className="thinking">Genie is thinking…</p>}
+        {error && <p className="error" role="alert">That didn’t go through. <button className="link" onClick={() => regenerate()}>Try again</button></p>}
+        {awaitingYes && <div className="ideas"><button className="yes" onClick={() => send('Yes')}>Yes</button><button onClick={() => send('No, show me something else')}>Something else</button></div>}
+        {live && <p className="live">Order {STAGES.find(([s]) => s === live.status)?.[1].toLowerCase()}, about {live.minutes_left} min left</p>}
+        <div ref={end} />
+      </div>
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+        {mounted && voice.supported && <button type="button" className={voice.listening ? 'round on' : 'round'} onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop listening' : 'Speak your order'}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={voice.listening ? 'Listening…' : 'Paneer biryani under ₹300'} aria-label="Message Genie" maxLength={1000} enterKeyHint="send" />
+        {busy ? <button type="button" className="send" onClick={() => stop()}>Stop</button> : <button className="send" disabled={!input.trim()}>Send</button>}
+      </form>
+      <div className="foot">
+        <label><input type="checkbox" checked={speak} onChange={(e) => { setSpeak(e.target.checked); if (!e.target.checked && 'speechSynthesis' in window) speechSynthesis.cancel(); }} /> Read replies aloud</label>
+        {messages.length > 0 && <button className="link" onClick={onNew}>New chat</button>}
+        {model && <span>{model === 'basic' ? 'Basic mode: no free AI model was available' : `Answered by ${model.split('/').slice(1).join('/') || model}`}</span>}
+      </div>
+    </main>
+  );
+}
