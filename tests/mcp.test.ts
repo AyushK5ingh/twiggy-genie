@@ -5,7 +5,7 @@ import { POST as mcpRoute } from '../app/mcp/route';
 import { POST as chatRoute } from '../app/api/chat/route';
 import { POST as evalToken } from '../app/api/eval/token/route';
 import { PUT as putMe } from '../app/api/me/route';
-import { POST as groupOpen } from '../app/api/group/route';
+import { DELETE as groupClose, POST as groupOpen } from '../app/api/group/route';
 import { POST as groupJoin } from '../app/api/group/[code]/join/route';
 import { POST as groupItems } from '../app/api/group/[code]/items/route';
 import { db } from '../lib/db';
@@ -307,9 +307,27 @@ describe('group orders', () => {
     const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
     const mine = (await host.call('view_cart')).items[0].dish_id;
     const veg = await join(host.code, { name: 'Asha', diet: 'veg' });
-    expect((await change(host.code, veg.cookie, mine)).error.code).toBe('DIET_BLOCKED');
+    expect((await change(host.code, veg.cookie, mine)).error).toEqual({ code: 'NOT_FOR_GROUP', message: 'That dish does not suit everyone in this order.' });
     expect((await change(host.code, veg.cookie, mine, -1)).error.code).toBe('NOT_YOURS');
     expect((await change(host.code, '', mine)).error.code).toBe('NOT_IN_GROUP');
     expect((await join('nope', { name: 'X' })).status).toBe(404);
+  });
+
+  it('counts every removal, and takes the friends out with their dishes', async () => {
+    const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+    const [a, b] = [await join(host.code, { name: 'Asha', diet: 'nonveg' }), await join(host.code, { name: 'Ben', diet: 'nonveg' })];
+    const dish = (await host.call('view_cart')).items[0].dish_id;
+    const count = async () => (await host.call('view_cart')).items.find((i: Json) => i.dish_id === dish)?.quantity ?? 0;
+    await change(host.code, a.cookie, dish.toLowerCase()); await change(host.code, b.cookie, dish);
+    expect(await count()).toBe(3);
+    await Promise.all([change(host.code, a.cookie, dish, -1), change(host.code, b.cookie, dish, -1)]);
+    expect(await count()).toBe(1);
+    await change(host.code, a.cookie, dish);
+    await host.call('add_to_cart', { dish_id: dish, quantity: 0, mode: 'set' });
+    await host.call('add_to_cart', { dish_id: dish });
+    expect((await change(host.code, a.cookie, dish, -1)).error.code).toBe('NOT_YOURS');
+    await change(host.code, b.cookie, dish);
+    await groupClose(new Request('http://x/api/group', { method: 'DELETE', headers: { authorization: `Bearer ${host.token}` } }), {});
+    expect(await count()).toBe(1);
   });
 });

@@ -9,6 +9,10 @@ Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy 
 - **Run the evals yourself:** `https://twiggy-genie-theta-six.vercel.app/evals`
 - **Design and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
+![The welcome page: a request in Hinglish becomes a checked order](docs/welcome.png)
+
+![On a phone: the order card, a friend choosing dishes from a shared link, and live tracking](docs/phone.png)
+
 ## Test logins
 
 - **Web:** press **Try it as a guest**. Every press makes a new, separate account (vegetarian, peanut allergy, Bengaluru, ₹500 budget). You can also sign up with any email. No email is sent.
@@ -39,7 +43,7 @@ Ask for a dish, then press **Order with friends** and share the link. A friend o
 - Everyone's allergies apply to the whole order, in the chat and for MCP clients too. If a dish already in the cart is unsafe for a new friend, the order is refused until it is removed.
 - Friends cannot see your address or anyone else's allergies. They can remove only what they added.
 - Only you can place the order. If a friend changes the cart after the preview, Genie has to show it again.
-- A link works for 3 hours or until you order, for up to 10 friends.
+- A link works for 3 hours or until you order, for up to 10 friends. If you go on without them, their dishes leave the cart too.
 
 ## Use it from Claude, Cursor or MCP Inspector
 
@@ -97,24 +101,23 @@ These requests were used while building the rules in basic mode, so read this as
 
 ### With an AI model
 
-31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 with free Gemini and Groq keys.
+31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 at 11:34 PM with free Gemini and Groq keys. Every reply is saved in `evals/model.json`.
 
 | Metric | Result |
 |---|---|
-| Tasks passed | 28 of 31 (90%) |
+| Tasks passed | 30 of 31 (97%) |
 | Constraint violations | 0 |
-| Tool calls per task | 3.5 |
-| Time per reply | 0.61 s median, 10.90 s 95th percentile |
-| Tokens per task | 5,438 |
+| Tool calls per task | 3.9 |
+| Time per reply | 3.61 s median, 30.94 s 95th percentile |
+| Tokens per task | 12,430 |
 | Cost | ₹0 (free tiers) |
 | Answered by | Gemini Flash-Lite by Google; GPT-OSS 120B and 20B, open models by OpenAI, running on Groq; basic mode, no AI |
 
-The free limits ran out during the run, so the score mixes two things:
+- **AI models handled 23 tasks alone and passed all 23.** Basic mode handled 6 alone, when the free limits ran out, and passed them. Two tasks used both: one passed and one failed.
+- **The failure was #15, "chicken biryani for two" in Delhi.** The data has no biryani there. The model added Butter Chicken instead of saying so and asking first, then the free limit ran out and the order was shown without that explanation. It is not fixed yet.
+- **The slowest replies** come from waiting on a free model that has reached its limit before the next one takes over.
 
-- **An AI model answered 16 tasks and passed 13.** All three failures (#7, #9 and #23) were the same mistake: a Groq model asked which dish or cuisine the user wanted, when "jain food, gluten free" was enough to search.
-- **Basic mode answered the other 15 and passed all of them.** This is also why the median time is so low.
-
-After this run two things changed. The instructions now give those requests as examples. If a model still asks when the request has enough to search for, code tells it once to search first. The table is from before those changes. You can run it again on the `/evals` page.
+An earlier run the same evening passed 28 of 31. Its three failures were a model asking a question it did not need to ask, and [ARCHITECTURE.md](ARCHITECTURE.md) describes the change that followed. After the run above, only a clear yes counts as a yes, and basic mode answers questions without changing the cart. You can run it again on the `/evals` page.
 
 ## Run it locally
 
@@ -152,4 +155,14 @@ When one hits its limit, the next one takes over in the middle of the task. When
 
 ## AI usage log
 
-Claude Code wrote most of the code from the brief, along with the tests and these documents. The commits say so. The dataset is AccioJob's.
+The whole project was built on 27 December 2026 with Claude Code, and it wrote most of the code. Its commits carry a `Co-Authored-By` line.
+
+| Part | Claude Code | Ayush |
+|---|---|---|
+| Planning | Turned the brief into rules, tables and tools | Chose this project, and free models only |
+| App, MCP server, agent | Wrote the code | Used the live site and asked for changes, such as naming exactly who makes and who runs each model |
+| Tests and evals | Wrote and ran them, found the bugs listed in [ARCHITECTURE.md](ARCHITECTURE.md), and fixed them | Ran the app in a normal browser |
+| Going live | Wrote the setup steps and tested the live site | Set up GitHub, Vercel, the database and the model keys |
+| Documents | Wrote them, including this one | |
+
+The dataset is AccioJob's. The app itself uses Gemini and GPT-OSS models, listed under [Free models](#free-models).

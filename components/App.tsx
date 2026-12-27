@@ -39,7 +39,7 @@ export function App() {
     if (JSON.stringify(before.items) !== JSON.stringify(next.items)) refresh().catch(() => {});
   }, [refresh]);
   const checkGroup = useCallback(() => api<{ group: Group | null }>('/api/group').then((r) => takeGroup(r.group)).catch(() => {}), [takeGroup]);
-  const switchGroup = useCallback(async (open: boolean) => { takeGroup((await api<{ group: Group | null }>('/api/group', open ? 'POST' : 'DELETE')).group); }, [takeGroup]);
+  const switchGroup = useCallback(async (open: boolean) => { takeGroup((await api<{ group: Group | null }>('/api/group', open ? 'POST' : 'DELETE')).group); await refresh(); }, [takeGroup, refresh]);
   useEffect(() => { if (user) checkGroup(); }, [user, checkGroup]);
   useEffect(() => { if (!group) return; const t = setInterval(() => { if (!document.hidden) checkGroup(); }, 4000); return () => clearInterval(t); }, [group?.code, checkGroup]); // eslint-disable-line
 
@@ -60,7 +60,7 @@ export function App() {
           {user.allergens.length > 0 && ` · no ${user.allergens.map((a) => a.replace('_', ' ')).join(', ')}`} · {user.area}
         </button>
         <button className="cart-button" onClick={() => setPanel((p) => !p)} aria-expanded={panel} aria-controls="side">
-          {live ? 'Order' : 'Cart'}{count > 0 && <span className="badge">{count}</span>}
+          {live ? 'Order' : 'Cart'}{count > 0 && <span key={count} className="badge">{count}</span>}
         </button>
       </header>
       <Chat key={chatKey} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => { setNews([]); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} />

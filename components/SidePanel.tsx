@@ -77,7 +77,7 @@ export function Friends({ group, onGroup }: { group: Group | null; onGroup: (ope
     <section className="friends">
       <b>{group.friends.length ? `With ${group.friends.join(', ')}` : 'Waiting for friends to join'}</b>
       <p className="hint">They add dishes from this restaurant. Everyone’s allergies apply to the whole order.</p>
-      <div className="ideas"><button className="yes" onClick={share}>Share the link</button><button onClick={() => onGroup(false)}>Stop</button></div>
+      <div className="ideas"><button className="yes" onClick={share}>Share the link</button><button onClick={() => onGroup(false).catch((e) => setNote(e.message))}>{group.friends.length ? 'Order without friends' : 'Stop'}</button></div>
       {note && <p className="hint" role="status">{note}</p>}
     </section>
   );

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { User } from './auth';
-import { addToCart, getMenu, listOrders, viewCart } from './commerce';
+import { addToCart, getMenu, listOrders, trimPicks, viewCart } from './commerce';
 import { db } from './db';
 import { DIETS, normalizeAllergens, type Diet } from './domain';
 import { AppError } from './errors';
@@ -27,15 +27,29 @@ type Member = { id: string; name: string; diet: Diet };
 
 export async function openGroup(user: User) {
   const sql = await db();
-  await sql`update groups set closed=true where user_id=${user.id} and not closed and expires_at <= now()`;
+  const [old] = await sql`select 1 from groups where user_id=${user.id} and not closed and expires_at <= now()`;
+  if (old) await closeGroup(user);
   await sql`insert into groups (code, user_id, expires_at) values (${randomBytes(9).toString('base64url')}, ${user.id}, now() + ${HOURS} * interval '1 hour')
     on conflict (user_id) where not closed do nothing`;
   return hostGroup(user);
 }
 
+/** Friends' dishes leave the cart together with their allergies, so nothing unsafe for them is left to order. */
 export async function closeGroup(user: User) {
   const sql = await db();
-  await sql`update groups set closed=true where user_id=${user.id} and not closed`;
+  await sql.begin(async (tx) => {
+    await tx`select 1 from carts where user_id=${user.id} for update`;
+    const added = await tx`select p.dish_id, sum(p.quantity)::int as quantity from group_picks p join group_members m on m.id=p.member_id join groups g on g.code=m.code
+      where g.user_id=${user.id} and not g.closed group by p.dish_id`;
+    for (const a of added) await take(tx as unknown as Tx, user.id, a.dish_id, a.quantity);
+    await tx`update groups set closed=true where user_id=${user.id} and not closed`;
+  });
+}
+
+type Tx = Awaited<ReturnType<typeof db>>;
+async function take(tx: Tx, userId: string, dishId: string, quantity: number) {
+  await tx`delete from cart_items where user_id=${userId} and dish_id=${dishId} and quantity <= ${quantity}`;
+  await tx`update cart_items set quantity = quantity - ${quantity} where user_id=${userId} and dish_id=${dishId}`;
 }
 
 async function picks(code: string, cart: Awaited<ReturnType<typeof viewCart>>) {
@@ -51,8 +65,9 @@ async function picks(code: string, cart: Awaited<ReturnType<typeof viewCart>>) {
 
 export async function hostGroup(user: User) {
   const sql = await db();
-  const [g] = await sql<{ code: string }[]>`select code from groups where user_id=${user.id} and not closed and expires_at > now()`;
+  const [g] = await sql<{ code: string; expired: boolean }[]>`select code, expires_at <= now() as expired from groups where user_id=${user.id} and not closed`;
   if (!g) return null;
+  if (g.expired) { await closeGroup(user); return null; }
   const members = await sql<{ name: string }[]>`select name from group_members where code=${g.code} order by joined_at`;
   return { code: g.code, friends: members.map((m) => m.name), items: await picks(g.code, await viewCart({ user })) };
 }
@@ -69,7 +84,7 @@ async function load(code: string, token: string | null) {
 
 /** The allergies of every friend in the host's open group, without names. Used wherever a user is loaded. */
 export const GROUP_ALLERGENS = `coalesce((select jsonb_agg(distinct a) from groups g join group_members m on m.code = g.code, jsonb_array_elements_text(m.allergens) a
-  where g.user_id = u.id and not g.closed and g.expires_at > now()), '[]'::jsonb)`;
+  where g.user_id = u.id and not g.closed), '[]'::jsonb)`;
 
 const firstName = (host: User) => (host.name === 'Guest' ? 'Your friend' : host.name.split(' ')[0]);
 
@@ -109,24 +124,31 @@ export async function joinGroup(code: string, input: unknown) {
 }
 
 /** Adds or removes one portion. A friend can only take back what they added themselves. */
-export async function friendChange(code: string, token: string | null, dishId: string, change: 1 | -1) {
+export async function friendChange(code: string, token: string | null, dish: string, change: 1 | -1) {
+  const dishId = dish.trim().toUpperCase();
   const { g, host, me } = await load(code, token);
   if (!me) throw new AppError('NOT_IN_GROUP', 'Join the group first.', 401);
   if (g.closed || g.expired) throw new AppError('GROUP_CLOSED', 'This group order is closed.', 409);
   const sql = await db();
-  const ctx = { user: host, stated: { diet: me.diet } };
-  const cart = await viewCart(ctx);
-  if (!cart.restaurant) throw new AppError('NO_RESTAURANT', `${firstName(host)} has not chosen a restaurant yet.`, 409);
   if (change === 1) {
-    await addToCart(ctx, { dish_id: dishId, quantity: 1 });
+    const ctx = { user: host, stated: { diet: me.diet } };
+    if (!(await viewCart(ctx)).restaurant) throw new AppError('NO_RESTAURANT', `${firstName(host)} has not chosen a restaurant yet.`, 409);
+    await addToCart(ctx, { dish_id: dishId, quantity: 1 }).catch((e) => {
+      // The usual message names the allergy or diet, and here that could be someone else's.
+      if (e instanceof AppError && ['ALLERGEN_BLOCKED', 'DIET_BLOCKED'].includes(e.code)) throw new AppError('NOT_FOR_GROUP', 'That dish does not suit everyone in this order.', 422);
+      if (e instanceof AppError && e.code === 'DIFFERENT_RESTAURANT') throw new AppError('OTHER_RESTAURANT', 'That dish is from a different restaurant.', 409);
+      throw e;
+    });
     await sql`insert into group_picks (member_id, dish_id, quantity) values (${me.id}, ${dishId}, 1)
       on conflict (member_id, dish_id) do update set quantity = group_picks.quantity + 1`;
   } else {
-    const [mine] = await sql`update group_picks set quantity = quantity - 1 where member_id=${me.id} and dish_id=${dishId} and quantity > 0 returning quantity`;
-    const line = cart.items.find((i) => i.dish_id === dishId);
-    if (!mine) throw new AppError('NOT_YOURS', 'You can only remove what you added.', 409);
-    if (line) await addToCart(ctx, { dish_id: dishId, quantity: line.quantity - 1, mode: 'set' });
-    await sql`delete from group_picks where member_id=${me.id} and quantity <= 0`;
+    await sql.begin(async (tx) => {
+      await tx`select 1 from carts where user_id=${host.id} for update`;
+      const [mine] = await tx`update group_picks set quantity = quantity - 1 where member_id=${me.id} and dish_id=${dishId} and quantity > 0 returning quantity`;
+      if (!mine) throw new AppError('NOT_YOURS', 'You can only remove what you added.', 409);
+      await take(tx as unknown as Tx, host.id, dishId, 1);
+      await trimPicks(tx as unknown as Tx, host.id);
+    });
   }
   return friendView(code, token);
 }
