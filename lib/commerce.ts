@@ -398,9 +398,13 @@ export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string
       await tx`delete from cart_items where user_id=${userId} and dish_id=${dish.id}`;
     } else {
       const [r] = await tx<Restaurant[]>`select * from restaurants where id=${dish.restaurant_id}`;
-      assertOrderable(r, ctx.user);
-      assertSafe(dish, await currentLimits(tx, ctx, input.exclude_allergens, true));
       const current = await readCart(tx, userId);
+      // Taking one away is always allowed. The whole order is checked again before it can be placed.
+      const lowers = mode === 'set' && quantity > 0 && quantity <= (current.lines.find((l) => l.id === dish.id)?.quantity ?? 0);
+      if (!lowers) {
+        assertOrderable(r, ctx.user);
+        assertSafe(dish, await currentLimits(tx, ctx, input.exclude_allergens, true));
+      }
       if (friend && !current.restaurant) throw new AppError('NO_RESTAURANT', 'No restaurant has been chosen yet.', 409);
       if (current.restaurant && current.restaurant.id !== r.id) {
         if (!input.replace_cart) {

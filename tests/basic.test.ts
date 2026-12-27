@@ -363,4 +363,77 @@ describe('basic mode', () => {
     expect(await jain.say('is Spice Junction 13 open?')).toBe('Spice Junction 13 is closed and cannot take orders.');
     expect(await (await chat({ diet: 'jain', city: 'Hyderabad' })).say('is Royal Corner 4 open?')).toBe('**Royal Corner 4** is open, but it has nothing that fits your diet and allergies.');
   });
+  it('answers a vague start with ideas, and lets a dish of its own choice go', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    for (const t of ['bhook lagi hai yaar kya khau', 'wats good for 5 ppl under 1500, chinese maybe', 'suggest something for dinner']) {
+      expect(await c.say(t), t).toMatch(/1\. \*\*.*Which one would you like\?/s);
+      expect(await c.cart(), t).toBe('');
+    }
+    const d = await chat({ diet: 'nonveg' });
+    await d.say('something light'); // Genie picks a dish
+    expect(await d.cart()).toMatch(/^1 [^,]+$/);
+    await d.say('2 masala dosa');
+    expect(await d.cart()).toMatch(/^2 masala dosa[^,]*$/);
+    await d.say('and a lemon rice'); // both were named, so both stay
+    expect(await d.cart()).toMatch(/^2 masala dosa.*, 1 lemon rice/);
+  });
+  it('reads "chicken" after "biryani for 3" as that biryani', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    await c.say('biryani for 3');
+    expect(await c.say('veg or chicken, kaunsi sahi rahegi?')).toMatch(/best rated/);
+    expect(await c.cart()).toMatch(/^3 [^,]*biryani[^,]*$/);
+    await c.say('chicken');
+    expect(await c.cart()).toMatch(/^3 hyderabadi chicken biryani[^,]*$/);
+  });
+  it('reads a corrected number, and does not offer a yes after a message it did not get', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Delhi' });
+    for (const [t, n] of [['pav bhaji for 4', 4], ['7 actually', 7], ['wait no. 6. meera is fasting', 6], ['sry 5', 5], ['6 nahi 4', 4], ['not another 4, just 2 more', 2]] as const) {
+      await c.say(t);
+      expect(await c.cart(), t).toMatch(new RegExp(`^${n} pav bhaji`));
+    }
+    const lost = await c.say('kal match hai na, sab aa rahe hai');
+    expect(lost).toMatch(/I didn’t get that/);
+    expect(lost).not.toMatch(/Reply \*\*yes/);
+    await c.say('haan');
+    expect(await c.order()).toBeNull();
+  });
+  it('finds the dish a wrong number is about', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    await c.say('6 vada pav'); await c.say('and 2 rolls chicken wale');
+    await c.say('bhai 6 zyada ho gaya, 4 kar do');
+    expect(await c.cart()).toMatch(/^4 vada pav.*, 2 chicken kathi roll/);
+  });
+  it('takes back the last change', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('1 kadai paneer, 1 butter chicken and 4 naan');
+    const before = await c.cart();
+    expect(before).toMatch(/kadai paneer.*butter chicken/);
+    await c.say('remove the paneer');
+    expect(await c.say('undo')).toMatch(/Kadai Paneer/);
+    expect((await c.cart()).split(', ').sort()).toEqual(before.split(', ').sort());
+    await c.say('remove the paneer');
+    await c.say('wait no keep the paneer, remove butter chicken instead');
+    expect(await c.cart()).toMatch(/^1 kadai paneer[^,]*$/);
+  });
+  it('compares two dishes, and does not add them', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Delhi' });
+    await c.say('1 chole bhature');
+    const before = await c.cart();
+    expect(await c.say('dal makhani vs paneer butter masala?')).toMatch(/1\. \*\*Dal Makhani.*2\. \*\*Paneer Butter Masala/s);
+    expect(await c.say('raita nahi hai?')).toMatch(/couldn't find raita/i);
+    expect(await c.cart()).toBe(before);
+    const m = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    expect(await m.say('prawn is 500+?? too much')).toMatch(/^The cheapest Prawn Curry near you costs ₹/);
+    expect(await m.cart()).toBe('');
+  });
+  it('swaps the dish of the friend who cannot eat it, and can always take one away', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    await c.say('1 egg biryani 2 chicken biryani');
+    await c.say('tanu doesnt eat egg, change hers to paneer');
+    expect(await c.cart()).toMatch(/^(?!.*egg).*2 hyderabadi chicken biryani.*1 paneer biryani/);
+    const d = await chat({ diet: 'nonveg', city: 'Delhi' });
+    await d.say('2 butter chicken 2 dal makhani'); await d.say('karan is jain btw');
+    await d.say('get him whatever works, remove one dal'); // dal is not Jain food, and one less is still fine
+    expect(await d.cart()).toMatch(/2 butter chicken.*1 dal makhani/);
+  });
 });

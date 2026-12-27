@@ -78,7 +78,8 @@ const withoutGreeting = (text: string) => text.replace(/^(?:(?:ok|okay|hey|hi|he
 /** "Does the dal have nuts?" wants an answer. "Do you have dal?" and "what's good for dinner?" want food. */
 export const isQuestion = (text: string) => asks(withoutGreeting(text));
 const asks = (text: string) => (/^\s*(?:is|are|was|were|does|do (?:they|we|i|the|these|those|it|any)|did|has|why|how|when|who)\b/i.test(text) && !/^\s*(?:(?:is|are) there|how about)\b/i.test(text))
-  || (/^\s*(?:what(?:'?s)?|which)\b/i.test(text) && !/\b(?:suggest|recommend|good|best|eat|have|order|get|options?)\b/i.test(text));
+  || (/^\s*(?:what(?:'?s)?|which)\b/i.test(text) && !/\b(?:suggest|recommend|good|best|eat|have|order|get|options?|else)\b/i.test(text))
+  || /\bkais[aie] (?:rahega|rahegi|hai|h)\b/i.test(text);
 
 /** True when a request gives us something to search for, so no question is needed. */
 export function hasDetail(text: string) {
@@ -161,7 +162,8 @@ const takesIt = (t: string) => {
 };
 const CHEAPEST = says(/\b(?:cheapest|sabse (?:sasta|saste|kam))\b/);
 const CHEAPER = says(/\b(?:cheaper|less expensive|(?:too|very|so) (?:expensive|costly|much|pricey)|costly|mehnga|sasta|saste|cheapest)\b/);
-const MILDER = says(/\b(?:less spicy|milder|too spicy|not so spicy|kam (?:teekha|mirch|spicy))\b/);
+const DEAR = says(/\b(?:too|very|so) (?:expensive|costly|much|pricey)\b|\bcostly\b|\bmehnga\b/);
+const MILDER = says(/\b(?:less spicy|milder|mild (?:one|it|1|wala|wali)|too spicy|not so spicy|kam (?:teekha|mirch|spicy))\b/);
 const HOTTER = says(/\b(?:spicier|more spicy|(?:aur|zyada) teekha)\b/);
 /** "Which one is milder?" asks for a comparison and changes nothing. */
 const WHICH = /\b(?:which|kaun ?s[aie]|kon ?s[aie]|difference|farak|fark)\b/;
@@ -180,6 +182,8 @@ const NO_WORDS = new Set("no nope nah nahi nahin nhi na not yet wait ruko ruk ja
 const saysNo = (t: string) => { const w = t.replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean); return w.length > 0 && w.every((x) => NO_WORDS.has(x)) && /\b(?:no|nope|nah|nahi|nahin|nhi|not|wait|ruko|hold on|later|think|thinking|ask|check|checking|decide)\b/.test(t); };
 /** Restaurants get no notes from this app, so Genie must not pretend that it passed one on. */
 const NOTE = /\b(?:no|without|less|extra|more|kam|zyada|bina|double) (?:onions?|garlic|chutney|sauce|spice|salt|sugar|ice|oil|coriander|dhaniya|mayo|cheese|gravy|cutlery|butter|ghee|cream)\b|\b(?:onions?|pyaaz|garlic) (?:mat|nahi|kam)\b|\bring the bell\b|\bcall (?:me|when)\b|\bwell done\b|\bcrispy\b|\b(?:jaldi|hurry|asap)\b/;
+/** "Suggest some dinner" wants to choose. "Dinner for two under 600" leaves the choice to Genie. */
+const IDEAS = /\b(?:suggest\w*|recommend\w*|ideas?|options?|batao|bataiye|(?:what|whats|wats|what's|wat's)(?: is| are)? (?:good|nice|best|there)|what (?:should|can|do) (?:i|we) (?:eat|have|get|order)|kya (?:khau|khaun|khaye|khaen|mangau|mangaun|mangwau|order kar\w*)|help me (?:choose|pick|decide)|(?:can'?t|cant|cannot) decide|show me)\b/;
 const THANKS = /^(?:(?:ok|okay|great|cool|nice|perfect) )*(?:thanks|thank you|thx|shukriya|dhanyavad)\b/;
 const NTH = '(?:first|1st|pehla|pehli|second|2nd|dusra|dusri|third|3rd|teesra|teesri)';
 /** "The first one", but not "hold on a second" or "first let me ask". */
@@ -212,6 +216,22 @@ function inCartWords(text: string, items: Line[]) {
   });
 }
 
+const SORT = /\b(chicken|egg|mutton|paneer|fish|prawn|veg)\b(?: (?:wala|wali|wale|one)\b)?/gi;
+const HEAD = new Set(['biryani', 'roll', 'thali', 'curry', 'noodle', 'salad', 'rice', 'dosa']);
+/** After "biryani for 3", a message with only "chicken", or "veg or chicken?", is about that biryani. */
+function bySort(text: string, before: History, items: Line[]) {
+  const sorts = [...text.matchAll(SORT)];
+  if (!sorts.length || text.split(/\s+/).length > 8 || !read(text).dishes.every((d) => d.act === 'want' && d.words.length === 1 && d.words[0].match(SORT))) return text;
+  const since = before.slice(before.findLastIndex((m) => m.role === 'assistant' && PLACED.test(m.text)) + 1).filter((m) => m.role === 'user').flatMap((m) => read(m.text).dishes);
+  const head = since.findLast((d) => d.act !== 'drop' && d.words.length === 1 && HEAD.has(d.words[0]))?.words[0];
+  const stated = statedConstraints([text]);
+  if (!head || stated.diet || stated.allergens?.length || sorts.every(([, x]) => items.some((i) => nameWords(i.name).includes(x.toLowerCase())))) return text;
+  const alone = sorts.length === 1;
+  if (alone && isAsking(text) && !/^\W*\w+\W*$/.test(text)) return text;
+  const instead = alone && items.length === 1 && nameWords(items[0].name).includes(head) && !/\?|\d|\b(?:add|also|too|bhi|aur|and|more|extra|plus|one more)\b/i.test(text);
+  return text.replace(SORT, (_, sort) => `${instead ? 'make it ' : ''}${sort} ${head}`);
+}
+
 /** "No roti? ok then add 2 chole bhature" ends with a request. The question before it needs no answer. */
 function afterQuestion(text: string) {
   const at = text.lastIndexOf('?');
@@ -230,13 +250,15 @@ function beforeQuestion(text: string) {
 async function respond(history: History, call: Call, cart: any): Promise<string> {
   const before = history.slice(0, -1);
   const mine = before.filter((m) => m.role === 'user').map((m) => m.text);
-  const text = inCartWords(beforeQuestion(afterQuestion(history.at(-1)!.text.trim())), cart.items ?? []);
+  const text = bySort(inCartWords(beforeQuestion(afterQuestion(history.at(-1)!.text.trim())), cart.items ?? []), before, cart.items ?? []);
   const lastReply = before.findLast((m) => m.role === 'assistant')?.text ?? '';
   const items: Line[] = cart.items ?? [];
   const r = read(text, 1500, mine.join('. ').toLowerCase());
   const t = r.t;
   const f = parseRequest(text, r);
   const { quantity: _, query: __, ...filters } = f;
+  // "Raita nahi hai?" asks for it, and does not take it out.
+  if (/\?/.test(text) && r.dishes.length === 1 && /§0 (?:nahi|nahin|nhi) (?:hai|h|mil\w*)\b/.test(t)) r.dishes[0].act = 'want';
   const wanted = r.dishes.filter((d) => d.act === 'want' || d.act === 'add');
   const restaurant = text.match(FROM)?.[1];
   const lineFor = (d: Named) => items.findLast((l) => fits(l, d));
@@ -373,7 +395,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
         const [top] = [...lastReply.matchAll(ROW)].sort((a, b) => Number(b[3] ?? 0) - Number(a[3] ?? 0));
         if (top?.[3]) return `**${top[1]}** has the highest rating of these, ${top[3]} of 5. Would you like **${top[1]}** from **${top[2]}**?`;
       }
-      if (/^(?:no|nope|nah|nahi)\b/.test(t)) return suggest();
+      if (/^(?:(?:hmm+|ok|okay|um+|mm+)[ ,]*)*(?:no|nope|nah|nahi)\b/.test(t)) return suggest();
       if (takesIt(t)) return 'Which one? Say **the first one**, **the second one** or **the third one**.';
     }
   }
@@ -407,7 +429,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   }
   const stated = statedConstraints([text], mine.join('. ').toLowerCase());
   // A new allergy of the user takes an unsafe dish out right away, before anything else is answered.
-  const mineNow = (stated.allergens ?? []).filter((a) => !chat.others.includes(a));
+  const mineNow = (stated.allergens ?? []).filter((a) => chat.allergens.includes(a) && !chat.others.includes(a));
   const unsafe = items.filter((i) => mineNow.some((a) => dishHasAllergen(i, a)));
   if (unsafe.length && (hasDetail(text) || asking || wanted.length)) {
     await remove(unsafe);
@@ -433,7 +455,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   // ------------------------------------------------- placed orders and stops
 
   const live = (o: any) => !o.error && !['DELIVERED', 'CANCELLED'].includes(o.status);
-  if (/\b(?:anything|something|it|that|this|order|ho gaya|hua)\b.*\b(?:ordered|placed|booked|confirmed|order (?:hua|ho gaya))\b/.test(t) && asking) {
+  if (/\b(?:anything|something|it|that|this|order|ho gaya|hua)\b.*\b(?:ordered|placed|booked|confirmed|done|order (?:hua|ho gaya))\b/.test(t) && asking) {
     const o = await call('track_order', {});
     return live(o) ? `Yes. Order **${o.order_id}** from ${o.restaurant.name} is placed.${then}` : `No, nothing is on its way.${then || ' Your cart is empty.'}`;
   }
@@ -473,6 +495,17 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     for (const [, name, n] of undo) { const l = items.find((x) => x.name === name); if (l) await call('add_to_cart', { dish_id: l.dish_id, quantity: Number(n), mode: 'set' }); }
     return show();
   }
+  if (/^(?:(?:no|ok|please|pls|wait|oops)[ ,]*)*(?:undo|go back|revert|put (?:it|that|them) back|pehle jaisa|wapas (?:karo|rakho|dal\w*|daal\w*))\b/.test(t) && !r.dishes.length) {
+    // The order as the chat showed it before the last change.
+    const orders = before.flatMap((m) => { const place = m.role === 'assistant' && m.text.match(/order from \*\*(.+?)\*\*/)?.[1]; return place ? [{ place, rows: [...m.text.matchAll(/^- (\d+) × (.+?), ₹/gm)].map((x) => [Number(x[1]), x[2]] as const) }] : []; });
+    const now = items.map((i) => `${i.quantity} ${i.name}`).join();
+    const back = orders.findLast((o) => o.rows.map(([n, name]) => `${n} ${name}`).join() !== now);
+    if (!back?.rows.length) return `There is nothing to take back.${then}`;
+    const picks: Pick[] = [];
+    for (const [quantity, name] of back.rows) { const dish = await find(name, back.place); if (dish) picks.push({ dish, quantity }); }
+    if (picks.length < back.rows.length) return `I can’t bring that order back, because a dish isn’t available any more.${then}`;
+    return (await put(picks, true)) || (await remove(items.filter((i) => !picks.some((x) => x.dish.dish_id === i.dish_id))), show());
+  }
   if (last && !r.dishes.length && NO_MORE.test(t)) return show();
   if ((STOP.test(t) || saysNo(t)) && !wanted.length && !r.dishes.length && !r.count) {
     return last ? `${PAUSED} Your cart still has ${listed(items)}. Say **check out** when you want it, or **clear my cart**.` : 'No problem, nothing was ordered. Tell me when you’re hungry.';
@@ -481,9 +514,10 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   // --------------------------------------- questions never change the cart
 
   const compares = /\?/.test(text) && wanted.length > 0 && /\b(?:any good|good|kais[aie]|worth|rated|better|safe|healthy)\b/.test(t);
-  if (WHICH.test(t) && !r.count && (tweaks(t) || /\b(?:mild|spicy|teekh|cheap|sast|best|better|rated|fast|difference|farak|fark)\w*/.test(t))) return compare();
+  if (WHICH.test(t) && !r.count && (tweaks(t) || /\b(?:mild|spicy|teekh|cheap|sast|best|better|rated|sahi|acch|achh|good|fast|difference|farak|fark)\w*/.test(t))) return compare();
   // "Fried rice me egg wala hai?" and "will it come in 30 minutes?" ask, whatever the first word is.
   const endsAsking = /\b(?:hai|hain|he|h|milega|milegi|milta|milti|hoga|hogi)(?: (?:na|kya))?\s*\?+$/i.test(text) || (offer && /\b(?:will|would) (?:it|this|that)\b/.test(t));
+  if (r.either && !tweaks(t) && last && (asking || /\?/.test(text))) return either();
   if (last ? asking && !tweaks(t) : isQuestion(text) || endsAsking || (compares && !r.either) || (offer && asking && !tweaks(t) && !wanted.length)) return answer();
 
   // ------------------------------------------------------------ past orders
@@ -529,6 +563,12 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   const counts = wanted.some((d) => d.n !== undefined && lineFor(d)); // "too costly, 1 fish fry only" says how many
   if ((trade || tweaks(t)) && !counts && !leaves && !wanted.some((d) => d.act === 'add') && (last || offer)) return tweak();
   if (r.count && !r.dishes.length && (last || !(f.max_price || r.people))) return count(r.count);
+  // "Prawn is 500+?? Too much" is no order for the prawn.
+  if (!last && wanted.length === 1 && wanted[0].n === undefined && DEAR(t)) {
+    const { options } = await search(wanted[0].name, {} as Filters, 20, wanted[0].kind);
+    const [low] = options.filter((d) => has(d.name, wanted[0].words)).sort((a, b) => a.price - b.price);
+    if (low) return `The cheapest ${baseName(low.name)} near you costs ${rupees(low.price)}. Would you like **${low.name}** from **${low.r.name}**?`;
+  }
   if (r.dishes.length) return dishes();
   if (last && f.max_price && !f.cuisine && !wantsAMeal(text)) {
     if (cart.total <= f.max_price) return show(`Your order fits ${rupees(f.max_price)}.`);
@@ -545,14 +585,16 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   }
   if (last && note) return show(note);
   if (/\bmake (?:it|that|them)\b/.test(t) && !f.cuisine) return last ? 'I can change the dish or how many you get, but not how it is cooked. Which dish would you like instead?' : 'Your cart is empty. Which dish would you like?';
-  if (/\bkya (?:kya )?(?:accha |acha |aur )?(?:milta|milega|milegi|hai)\b|\bwhat (?:do|all do) (?:they|you|u) have\b/.test(t)) return last ? more() : suggest();
+  if (/\bkya (?:kya )?(?:accha |acha |achha |aur )?(?:milta|milega|milegi|hai)\b|\bwhat (?:do|all do) (?:they|you|u) have\b/.test(t)) return last ? more() : suggest();
   if (last && /\bwhat (?:can|else|should)\b/.test(t)) return more();
   if (last && CHANGE(t) && !hasDetail(text)) return 'Which dish would you like instead? You can also give me a cuisine or a budget.';
-  if (last && /\bcheck ?out\b|\b(?:my|the|show) (?:order|cart)\b|^(?:(?:ok|then|so|just) )*(?:order|place)(?: (?:please|pls|then))?[.!]?$/.test(t)) return show();
+  if (last && /\bcheck ?out\b|\b(?:my|the|show) (?:order|cart)\b|\border (?:what|whatever|jo) (?:we|i|is|hai)\b|^(?:(?:ok|then|so|just) )*(?:order|place)(?: (?:please|pls|then))?[.!]?$/.test(t)) return show();
+  if (!last && !restaurant && IDEAS.test(t)) return suggest();
   if (hasDetail(text)) return dishes();
-  if (last) return `I didn’t get that, so I haven’t changed anything. ${waiting}`;
+  if (last && /\b(?:add|keep|take) (?:it|this|that|them)\b|\b(?:that'?s|its|it's|this is|looks) (?:fine|good|ok|okay|perfect|great)\b/.test(t)) return show();
+  if (last) return `I didn’t get that, so I haven’t changed anything.${/I (?:changed|swapped|removed|took) /.test(lastReply) ? ' Say **undo** to take back the last change.' : ''}${aside}`; // it may have been a change, so a yes must not place the old order
   if (offer) return `I didn’t get that. Would you like **${offer[1]}** from **${offer[2]}**? Reply **yes**, or name another dish.`;
-  if (f.max_price || r.people || CHEAPER(t) || CHEAP(t) || (OTHER(t) && lastReply.includes(LISTED)) || /\b(?:suggest|recommend|kuch bhi|anything|surprise|(?:u|you) pick)\b/.test(t)) return suggest();
+  if (f.max_price || r.people || CHEAPER(t) || CHEAP(t) || (OTHER(t) && lastReply.includes(LISTED)) || /\b(?:suggest|recommend|what else|close to (?:that|it)|kuch bhi|anything|surprise|(?:u|you) pick)\b/.test(t)) return suggest();
   return 'What are you in the mood for? You can name a dish, a cuisine, or a budget, such as "paneer biryani under ₹300".';
 
   // ---------------------------------------------------------------- actions
@@ -617,7 +659,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
       return `${await facts(options[0], options[0].r.name)} Would you like **${options[0].name}** from **${options[0].r.name}**?`;
     }
     const about: any = inCart ?? last ?? (offer ? await find(offer[1], offer[2]) : undefined);
-    const known = aboutFacts || /\b(?:price|cost|how much|total|have|has|it)\b/.test(t);
+    const known = aboutFacts || /\b(?:price|cost|how much|total|have|has|it)\b|^\W*§0 ?\?+$/.test(t);
     // "Does the veg one have nuts?" must not be answered with the facts of the mutton one.
     if (about && !inCart && r.kind && /\b(?:it|wala|wali|one|1)\b/.test(t) && !fits(about, { words: [], kind: r.kind })) return `Which dish do you mean? Name it, and I will tell you what the menu says.${then || offered}`;
     if (!about && aboutFacts && lastReply.includes(LISTED)) {
@@ -653,7 +695,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
       : (await search(askedFor?.name, {} as Filters, 5, r.kind ?? askedFor?.kind)).options.map((d) => ({ d, place: d.r.name as string }));
     if (from.length < 2) return `I have nothing to compare it with. Name two dishes, and I will compare them.${then}`;
     if (/\b(?:difference|farak|fark)\b/.test(t)) return `${(await Promise.all(from.slice(0, 3).map((x) => facts(x.d, x.place)))).join('\n\n')}\n\nWhich one would you like?`;
-    const by = CHEAPER(t) || /\b(?:cheap|sast)/.test(t) ? 'price' as const : /\b(?:best|better|rated)/.test(t) ? 'rating' as const : /\b(?:fast|quick)/.test(t) ? 'eta_minutes' as const : 'spice_level' as const;
+    const by = CHEAPER(t) || /\b(?:cheap|sast)/.test(t) ? 'price' as const : /\b(?:best|better|rated|sahi|acch|achh|good)/.test(t) ? 'rating' as const : /\b(?:fast|quick)/.test(t) ? 'eta_minutes' as const : 'spice_level' as const;
     const most = by === 'rating' || (by === 'spice_level' && !MILDER(t) && !/\b(?:mild|kam)/.test(t));
     const [top] = [...from].sort((a, b) => (most ? -1 : 1) * (a.d[by] - b.d[by]));
     const what = { price: `the cheapest, at ${rupees(top.d.price)}`, rating: `the best rated, ${top.d.rating} of 5`, eta_minutes: `the fastest, about ${top.d.eta_minutes} minutes`, spice_level: `the ${most ? 'spiciest' : 'mildest'}, spice level ${top.d.spice_level} of 5` }[by];
@@ -661,10 +703,30 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     return `**${top.d.name}** is ${what}. ${items.some((i) => i.dish_id === top.d.dish_id) ? `It is in your cart already.${then}` : alike ? `It costs ${rupees(top.d.price)}. Say **swap it for ${baseName(top.d.name).toLowerCase()}** if you want it.${aside}` : `Would you like **${top.d.name}** from **${top.place}**?`}`;
   }
 
+  /** The dishes of "dosa or idli?": the ones in the cart, else from the cart's own restaurant, else from anywhere near. */
+  async function choices() {
+    const options: any[] = [];
+    if (last) await fromHere([], {} as Filters, undefined); // reads the menu
+    for (const d of wanted.slice(0, 3)) {
+      const line = lineFor(d);
+      const mine = line && menu?.dishes?.find((x: any) => x.dish_id === line.dish_id);
+      const [near] = mine ? [{ ...mine, r: cart.restaurant }] : await fromHere(d.words, filters, d.kind);
+      if (near) { options.push(near); continue; }
+      const x = await search(d.name, filters, 1, d.kind);
+      if (x.options[0] && x.found.match === 'full') options.push(x.options[0]);
+    }
+    return options;
+  }
+  async function either(options?: any[]): Promise<string> {
+    options ??= await choices();
+    return options.length > 1 ? `${rows(options, true)}\n\n${LISTED}` : answer();
+  }
+
   /** What else the same restaurant sells. */
   async function more() {
     const list = (await fromHere([], {} as Filters, r.kind)).filter((d, i, all) => all.findIndex((x) => baseName(x.name) === baseName(d.name)) === i).slice(0, 3);
-    return `Which dish would you like? ${list.length ? `${cart.restaurant.name} also has ${and(list.map((d) => `${baseName(d.name)} (${rupees(d.price)})`))}. ` : ''}Your cart still has ${listed(items)}.`;
+    const left: Line[] = (await call('__cart', {})).items ?? []; // a new allergy may just have emptied it
+    return `Which dish would you like? ${list.length ? `${cart.restaurant.name} also has ${and(list.map((d) => `${baseName(d.name)} (${rupees(d.price)})`))}. ` : ''}${left.length ? `Your cart still has ${listed(left)}.` : 'Your cart is empty now.'}`;
   }
 
   async function count({ n, how, each }: NonNullable<Reading['count']>): Promise<string> {
@@ -674,10 +736,11 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     if (how === 'more' && n === 1 && last.quantity === 1 && !/\b(?:more|aur|extra|another|increase)\b/.test(t) && lastReply.includes(last.name) && !earlier.includes(last.name)) return show();
     const clear = before.findLast((m) => m.role === 'user' && read(m.text).dishes.some((d) => d.act !== 'drop' && lineFor(d)));
     const several = !clear || new Set(read(clear.text).dishes.filter((d) => d.act !== 'drop').map(lineFor)).size > 1;
-    if (items.length > 1 && several && !each && how === 'set' && !lastReply.includes(HOW_MANY) && !/I (?:changed|swapped) \*\*/.test(lastReply)) {
+    if (items.length > 1 && several && !each && !items.some((i) => i.quantity === r.was) && how === 'set' && !lastReply.includes(HOW_MANY) && !/I (?:changed|swapped) \*\*/.test(lastReply)) {
       return `${HOW_MANY} Your cart has ${listed(items)}. You can say **${n} each**, or **make the ${baseName(last.name).toLowerCase()} ${n}**.`;
     }
-    const lines = each || lastReply.includes(HOW_MANY) ? items : [last];
+    const wrong = items.filter((i) => i.quantity === r.was);
+    const lines = each || lastReply.includes(HOW_MANY) ? items : wrong.length === 1 ? wrong : [last];
     const to = (l: Line) => Math.max(0, how === 'more' ? l.quantity + n : how === 'less' ? l.quantity - n : n);
     const over = lines.find((l) => to(l) > MAX_QUANTITY);
     if (over) return tooMany(over.name);
@@ -723,6 +786,8 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
       if (CHEAPEST(t) || CHEAP(t)) options.sort((a, b) => a.price - b.price);
       pick = options.find((d) => d.dish_id !== now.id && !down.includes(baseName(d.name)) && !r.dishes.some((x) => x.soft && fits(d, x)) && (!w || has(d.name, w)));
     }
+    // "Chicken, less spicy": there is no milder one, but it is still the chicken they want.
+    if (!pick && !cheaper && wanted.length && !wanted.some(lineFor)) return dishes(`I found nothing ${MILDER(t) ? 'milder' : HOTTER(t) ? 'spicier' : 'faster'}.`);
     if (!pick) {
       const what = cheaper ? 'cheaper' : MILDER(t) ? 'milder' : HOTTER(t) ? 'spicier' : FASTER(t) ? 'faster' : 'else';
       if (offered) return `I found nothing ${what} than **${now.name}**.${last ? then : ` Would you like **${offer![1]}** from **${offer![2]}**?`}`;
@@ -736,9 +801,18 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     return show();
   }
 
+  /** True for a dish that Genie picked after "dinner for two" or "something cheaper". The user never named it. */
+  function pickedByGenie(l: Line) {
+    const at = before.findIndex((m) => m.role === 'assistant' && m.text.includes(`× ${l.name}, ₹`));
+    const wish = before[at - 1];
+    if (!wish || (!hasDetail(wish.text) && !tweaks(read(wish.text).t))) return false;
+    return !before.some((m) => m.role === 'user' && read(m.text).dishes.some((d) => d.act !== 'drop' && fits(l, d)));
+  }
+
   /** Adds, removes, swaps and counts the dishes that were named. */
-  async function dishes(): Promise<string> {
-    const notes: string[] = [];
+  async function dishes(first?: string): Promise<string> {
+    const notes: string[] = first ? [first] : [];
+    if (again.length) notes.push(`OK, ${allergyNames(again)} ${again.length > 1 ? 'are' : 'is'} fine again.`);
     if (r.unsure) notes.push(`I wasn’t sure what “${r.unsure}” means, so I left that part out.`);
     if (NOTE.test(t)) notes.push(NO_NOTES);
     if (!last && /\b(?:to|in|with) (?:that|my|the|this|last|same) order\b/.test(t)) {
@@ -760,10 +834,17 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
       }
       going.set(line, d.n ? Math.max(0, line.quantity - d.n) : 0);
     }
+    if (last && r.swap === 'named' && !going.size && !wanted.length && /\b(?:something|anything)\b/.test(t)) return `${notes.join(' ')} ${await more()}`.trim();
+    // "Wait, no, keep the paneer", right after it was taken out. It comes back in the same size.
+    const exact = new Map<Named, string>();
+    const back = r.dishes.filter((d) => d.act === 'keep' && !lineFor(d)).flatMap((d) => [...lastReply.matchAll(/(\d+) × ([^,.*]+)/g)].filter((m) => /I removed /.test(lastReply) && has(m[2], d.words)).slice(0, 1).map((m): Named => { const x: Named = { ...d, words: nameWords(m[2]), name: baseName(m[2].trim()).toLowerCase(), act: 'add', n: Number(m[1]) }; exact.set(x, m[2].trim()); return x; }));
+    if (back.length) wanted.push(...back);
     // "Just the dosas" and "make it all dosa" leave nothing else in the cart.
     const stay = r.dishes.filter((d) => d.act !== 'drop');
     if (r.swap === 'all' || (r.only && wanted.every(lineFor))) for (const l of items) if (!stay.some((d) => fits(l, d))) going.set(l, 0);
-    if (r.swap === 'current' && last && !wanted.some(lineFor)) going.set(last, 0);
+    // "Tanu doesn't eat egg, change hers to paneer" is about the dish with egg.
+    const hers = /\b(?:hers|his|theirs)\b/.test(t) ? items.find((l) => (stated.allergens ?? []).some((a) => dishHasAllergen(l, a)) || (stated.diet && stated.diet !== 'nonveg' && l.veg_type === 'nonveg')) : undefined;
+    if (r.swap === 'current' && last && !wanted.some(lineFor)) going.set(hers ?? last, 0);
     if (r.swap === 'current' && items.length === 2 && wanted.length === 1 && wanted[0].n === undefined && lineFor(wanted[0])) for (const l of items) if (!fits(l, wanted[0])) going.set(l, 0);
     // "Dosa or idli?" was answered with a list, and now they name one. The other one goes.
     if (lastReply.includes(LISTED) && wanted.length === 1 && !r.count) {
@@ -773,6 +854,9 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     // "Uske liye chole bhature kar do instead" changes one plate, not everybody's.
     const forOne = r.swap === 'current' && wanted.length === 1 && /\b(?:for (?:him|her)|uske liye|usko|for my \w+)\b/.test(t) && lineFor(wanted[0]) ? items.find((l) => !fits(l, wanted[0]) && l.quantity > 1 && l === last) ?? items.find((l) => !fits(l, wanted[0]) && l.quantity > 1) : undefined;
     if (forOne) { going.clear(); going.set(forOne, forOne.quantity - 1); wanted[0].n ??= 1; wanted[0].more = true; }
+    // "Dinner for two", and then "masala dosa": that is the dinner, not a dish on top of the one Genie picked.
+    const gives = !r.swap && wanted.length > 0 && !wanted.some((d) => d.act === 'add' || d.more || lineFor(d)) && !/\b(?:also|too|bhi|plus|extra|along with|saath|with (?:it|that|this))\b|^(?:and|n|aur|&)\b/.test(t) ? items.filter((l) => !going.has(l) && pickedByGenie(l)) : [];
+    for (const l of gives) going.set(l, 0);
     const swapped = [...going.keys()].find((l) => going.get(l) === 0);
     const over = wanted.find((d) => (d.n ?? 1) > MAX_QUANTITY) ?? [...going].find(([, n]) => n > MAX_QUANTITY)?.[0];
     if (over || (!wanted.length && f.quantity > MAX_QUANTITY)) return tooMany(over?.name ?? 'of them');
@@ -790,12 +874,15 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
       counted.push({ dish: line as unknown as Dish, quantity: d.n ?? 1, more: adds });
     }
     const settle = async () => {
-      for (const [l, n] of going) await call('add_to_cart', { dish_id: l.dish_id, quantity: n, mode: 'set' });
+      for (const [l, n] of going) {
+        const done = await call('add_to_cart', { dish_id: l.dish_id, quantity: n, mode: 'set' });
+        if (done.error) return done.error.message as string;
+      }
       return put(counted);
     };
     const kept = items.filter((i) => going.get(i) !== 0);
     const people = r.people ?? (wanted.length === 1 && !r.swap ? toldPeople : undefined);
-    const quantityOf = (d?: Named) => d?.n ?? people ?? (d ? (r.swap ? swapped?.quantity ?? lost ?? 1 : 1) : f.quantity);
+    const quantityOf = (d?: Named) => d?.n ?? people ?? (d ? (r.swap || gives.length ? swapped?.quantity ?? lost ?? 1 : 1) : f.quantity);
 
     if (!fresh.length && r.dishes.length) {
       if (going.size || counted.length) {
@@ -810,9 +897,9 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
 
     // "Butter chicken or chole bhature?" wants help with the choice.
     if (r.either) {
-      const options: any[] = [];
-      for (const d of wanted.slice(0, 3)) { const x = await search(d.name, filters, 1, d.kind); if (x.options[0] && x.found.match === 'full') options.push(x.options[0]); }
-      if (options.length > 1) return `${rows(options, true)}\n\n${LISTED}`;
+      const options = await choices();
+      if (options.length > 1) return either(options);
+      if (options.length === 1) return offerText(options[0], `I couldn't find ${and(wanted.filter((d) => !fits(options[0], d)).map((d) => `**${title(label(d))}**`))}. `);
     }
 
     if (fresh.length === 1 && !last && /\b(?:not sure which|(?:which|what) (?:it|one|type|kinds?|dish)|kaun ?s[aie]|options?)\b/.test(t)) {
@@ -822,11 +909,15 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     }
 
     // New dishes for a cart that keeps something have to come from the same restaurant.
+    // "Rasmalai costs ₹151 at Sweet Co 111", and then "rasmalai hi de do": that one, not a dearer one from elsewhere.
+    const shown = !kept.length && last && fresh.length === 1 && !restaurant ? (await fromHere(fresh[0].words, {} as Filters, kindOf(fresh[0]))).filter((d) => lastReply.includes(`**${d.name}**`)) : [];
+    if (shown.length) return (await put([{ dish: shown[0], quantity: quantityOf(fresh[0]) }])) || (await settle()) || show(notes.join(' '));
     if (kept.length && fresh.length && !restaurant) {
       const picks: Pick[] = [];
       const missing: Named[] = [];
       for (const d of fresh) {
-        const [here] = await fromHere(d.words, perPlate(filters, text, quantityOf(d)), kindOf(d));
+        const all = await fromHere(d.words, perPlate(filters, text, quantityOf(d)), kindOf(d));
+        const here = all.find((x) => x.name === exact.get(d)) ?? all[0];
         if (here) picks.push({ dish: here, quantity: quantityOf(d) }); else missing.push(d);
       }
       if (picks.length) {

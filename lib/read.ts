@@ -130,6 +130,8 @@ export type Kind = 'veg' | 'nonveg';
 /** `soft` is "I don't like idli": it is never offered. `fix` is a slip of the tongue: "dal, no wait, chole". */
 export type Named = { words: string[]; name: string; kind?: Kind; n?: number; more?: boolean; act: 'want' | 'add' | 'drop' | 'keep'; soft?: boolean; fix?: boolean };
 export type Reading = {
+  /** The number that was wrong: "6 is too much, make it 4" is about the dish there are six of. */
+  was?: number;
   /** The message in small letters, with § for dishes, digits for numbers, and without prices, times and allergies. */
   t: string;
   dishes: Named[];
@@ -170,7 +172,7 @@ const DROP = '(?:remove|delete|drop|cancel|skip|leave(?: out)?|forget(?: about)?
 const HINDI_DROP = '(?:hata|nikal|cancel|remove|rehne d|chh?od|skip)[a-z]*';
 const NOT = "(?:don't|dont|do not|never|not to|no need to)";
 const KEEP = [`${NOT} (?:${DROP}|change|touch|swap|replace) ${FEW}(${CHAIN})`, `\\bkeep ${FEW}(${CHAIN})`, `\\b(?:leave|let) ${FEW}(${LINKED}) (?:as|alone|like|there|be|stay)\\b`, `(${CHAIN}) (?:ko )?(?:mat|nahi|nahin) ${HINDI_DROP}`,
-  `\\b(?:eats?|eating|likes?|loves?) ${FEW}(${LINKED})`]; // "my roommate eats egg" orders nothing
+  `(?:\\b(?:eats|likes|loves)|\\b(?:i|we|they|kids|friends|parents|all) (?:eat|like|love)|(?:\\b(?:is|are|am)|'m|'re|'s) eating) ${FEW}(${LINKED})`]; // "my roommate eats egg" orders nothing, and "wanna eat pav bhaji" does
 const LEAVE = [
   `${NOT} (?:want|need|add|get|give|order|include|send|put|have)(?: me)? ${FEW}(${CHAIN})`, `\\b${DROP} ${FEW}(${CHAIN})`,
   `\\b(?:no|not) ${FEW}(${LINKED})(?! only)`, `\\b(?:without|bina|neither) ${FEW}(${LINKED})`, `\\btake ${FEW}(${LINKED}) (?:out|off|away)\\b`, `(${CHAIN}) (?:ko |wala |wali )?(?:${HINDI_DROP}|nahi|nahin|nhi|mat)\\b`,
@@ -186,7 +188,7 @@ const INTO = '(?:to|with|for|by|into|and get|and add)';
 
 /** Words that may stand around a number when the message is only about how many. Any other word, and it is not. */
 const COUNT_WORDS = new Set(("make it that them this these those to for of us we are we're now only just no nah nope wait actually is fine ok okay yes yeah haan please pls people persons person ppl log hum plate plates portion portions "
-  + 'de do dedo kar kardo karo qty quantity increase reduce decrease change set by total each both all dono sab more aur extra add less x * instead i want need give me get then hmm sorry the a in there '
+  + 'de do dedo kar kardo karo qty quantity increase reduce decrease change set by total each both all dono sab more aur extra add less x * instead i want need give me get then hmm sorry sry srry oops ops meant mean i meant my mistake galti bad qty than the a in there '
   + "there's hai hain chahiye bas sirf hi but so oh arre yaar bhai wala wali wale wo woh ye yeh order enough will be good and ji lo le lelo lena dijiye laga lagao bhejo bhej").split(' '));
 
 const SORTS = '(?:chicken|egg|veg|nonveg|mutton|paneer|fish|prawn)';
@@ -197,16 +199,18 @@ function plain(text: string) {
   // "1. masala dosa 2. idli" is a list, not two idlis. "Dosa (2)" and "dosa: 2" are two dosas.
   const plainNumbers = (/^\s*1[.)]\s.*\s2[.)]\s/s.test(text) ? text.replace(/(^|\s)\d{1,2}[.)]\s+(?=[a-z\d])/g, '$1, ') : text)
     .replace(/\(\s*x?\s*(\d{1,2})\s*x?\s*\)/g, ' $1 ').replace(/(?<=[a-z)]) ?[:=] ?(?=\d{1,2}\b)/g, ' ').replace(/(?<=[a-z]) ?[-–] ?(?=\d{1,2}\b(?! ?[a-z]))/g, ' ');
-  let t = plainNumbers.replace(/\bnon[ -]?veg\b/g, 'nonveg').replace(/([a-z]{3,})(\d)/g, '$1 $2').replace(/(\d)([a-z]{4,})/g, '$1 $2').replace(/[a-z]+/g, fixSpelling)
+  let t = plainNumbers.replace(/\bnon[ -]?veg\b/g, 'nonveg').replace(/\bso?me?th[in]{1,2}g?\b/g, 'something').replace(/([a-z]{3,})(\d)/g, '$1 $2').replace(/(\d)([a-z]{4,})/g, '$1 $2').replace(/[a-z]+/g, fixSpelling)
     .replace(/\bpao bhaji\b/g, 'pav bhaji').replace(/\bchicken 65\b/g, 'chicken').replace(/\d+ ?%(?: (?:off|discount))?/g, ' ').replace(/\binstead of \d+\b/g, ' ')
     .replace(/\b(?:half a|half|aadha|aadhe) dozen\b/g, '6').replace(/\ba dozen\b/g, '12').replace(/\b(?:a )?couple of\b/g, '2')
     .replace(/\b(the|that|this) ([a-z]+) one\b/g, '$1 $2').replace(/\b(?:one|1|ek) (?:guy|person|friend|girl|boy|colleague|kid|banda)\b/g, ' ')
     .replace(/\b(?:one|1|ek) of (?:us|them|my [a-z]+)\b/g, ' ').replace(/\b(?:one|ek|1) (?:more |last |aur )?(?:thing|sec|second|minute|min|moment|question|baat|cheez)\b/g, ' ')
     .replace(/\banother one\b/g, '1 more').replace(/\banother(?= [a-z])(?! (?:dish|option|restaurant|place|thing|time|day))/g, '1 more')
-    .replace(/(?<=\b(?:that|this|which|first|second|third|last|other|cheaper|cheapest|spicy|spicier|milder|better|good|same|the|nice|any|no|veg|egg|chicken|large) )one\b/g, 'it')
+    .replace(/(?<=\b(?:that|this|which|first|second|third|last|other|cheaper|cheapest|spicy|spicier|milder|better|good|same|the|nice|any|no|veg|egg|chicken|large) )one\b(?! (?:more|extra|aur|plate))/g, 'it')
     .replace(new RegExp(`\\b(?:${Object.keys(NUMBERS).join('|')})\\b`, 'g'), (w) => String(NUMBERS[w]))
     .replace(/\b(\d+) (?:nahi|nahin|nhi|no|nope)[ ,.]+(?:(?:sirf|only|just|bas) )?(\d+)\b/g, '$2') // "6 nahi 4"
+    .replace(/\b\d+ (?:is |are |to |toh )?(?:bahut |way |thoda )?(?:zyada|jyada|kam|too (?:much|many|less|few)|galat|wrong)\b[a-z ]*[ ,.]+(\d+)\b/g, '$1') // "6 zyada ho gaya, 4 kar do"
     .replace(/\b(\d+) (?:of )?the (?:mild|cheap|spici|fast|bett|small|bigg)er(?: it)?\b/g, '$1 of it')
+    .replace(/\bnot another (\d+)\b[ .,]*(?:(?:but|only|just) )*(\d+)(?: more)?\b/g, '$2') // "not another 6, just 2 more"
     .replace(/\bnot (\d+)\b[ .,]*(?:(?:but|it's|its|only|make it|just) )*(\d+)\b/g, '$2'); // "no no not 4, 3"
   // "3 chicken 1 veg biryani" is two biryanis, and so is "2 chicken biryani and 1 veg one".
   t = t.replace(new RegExp(`\\b(\\d+) (${SORTS})((?:,| and| n| aur| &)? )(\\d+) (${SORTS}) (${HEADS})\\b`, 'g'), '$1 $2 $6$3$4 $5 $6');
@@ -219,7 +223,7 @@ const NOT_FOOD: [RegExp, string][] = [[/\bda+l ?(?:dena|dijiye|dijiyega|dijiega|
 
 /** Reads the first `limit` letters. Allergies are read elsewhere, from the whole message. */
 export function read(text: string, limit = 1500, earlier?: string): Reading {
-  let t = withoutLimits(text.slice(0, limit).replace(/[’‘]/g, "'").replace(FROM, ' ').toLowerCase(), earlier).replace(/\bbowls? of\b/g, ' ');
+  let t = withoutLimits(text.slice(0, limit).replace(/[’‘]/g, "'").replace(FROM, ' ').replace(/\bw\/o\b/gi, 'without').toLowerCase(), earlier).replace(/\bbowls? of\b/g, ' ');
   for (const [re, to] of NOT_FOOD) t = t.replace(re, to);
   t = plain(t);
 
@@ -250,7 +254,7 @@ export function read(text: string, limit = 1500, earlier?: string): Reading {
   const numbersLast = order.length > 2 && order.length % 2 === 0 && order.every((x, i) => x.startsWith('§') === (i % 2 === 0));
   const all: Named[] = marked.dishes.map(({ words, kind: sort }, i) => {
     const before = numbersLast ? null : new RegExp(`(?<![\\d§])(\\d{1,3}) ?(?:x|×)? ?((?:(?:plates?|portions?|pieces?|pcs|servings?|cups?|glass|extra|aur|of|the|more|veg|large|regular|special|combo|spicy|hot|nice|good|small|big) )*)§${i}(?!\\d)`, 'd').exec(t);
-    const after = before ? null : new RegExp(`§${i} (?:(?:to|for|x|×|only|just|sirf|bas|hi|instead|de|do|dedo|dena|chahiye|dijiye|ko|ki|ka|ke|quantity|qty|plates?|-|bhi|wala|wali|wale) )*(\\d{1,3})\\b ?(more|aur|extra)?${numbersLast ? '' : '(?! ?(?:(?:plates?|of|the|x) )*§)'}`, 'd').exec(t);
+    const after = before ? null : new RegExp(`§${i} (?:(?:to|for|x|×|only|just|sirf|bas|hi|instead|de|do|dedo|dena|chahiye|dijiye|ko|ki|ka|ke|quantity|qty|plates?|-|bhi|wala|wali|wale|wapas|back|add|kar|karo|kardo) )*(\\d{1,3})\\b ?(more|aur|extra)?${numbersLast ? '' : '(?! ?(?:(?:plates?|of|the|x) )*§)'}`, 'd').exec(t);
     const at = (before ?? after)?.indices?.[1]?.[0];
     if (at !== undefined) used.add(at);
     let n = before || after ? Number((before ?? after)![1]) : undefined;
@@ -298,7 +302,8 @@ export function read(text: string, limit = 1500, earlier?: string): Reading {
   if (!swap) goes(`\\b${VERB} ${FEW}(${CHAIN}) ${INTO} (?:something|anything)`, 1);
   const negated = new RegExp(`${NOT} (?:make|${VERB})`).test(t);
   if (!swap && !negated && new RegExp(`\\b(?:${VERB}|make|turn) (?:(?:it|that|this|them|(?:the |my )?order) )?(?:all|everything|sab)(?: ${INTO})? ${FEW}§`).test(t)) swap = 'all';
-  if (!swap && !negated && new RegExp(`\\b(?:${VERB}|make|turn) (?:it|that|this|them|(?:the |my )?order)(?: ${INTO})? ${FEW}§|\\b${VERB} ${INTO} ${FEW}§|\\bback to ${FEW}§|§\\d+(?: [a-z]+){0,3} instead\\b(?! of)`).test(t)) swap = 'current';
+  if (!swap && !negated && new RegExp(`\\b(?:${VERB}|make|turn) (?:it|that|this|them|hers|his|theirs|(?:the |my )?order)(?: ${INTO})? ${FEW}§|\\b${VERB} ${INTO} ${FEW}§|\\bback to ${FEW}§|§\\d+(?: [a-z]+){0,3} instead\\b(?! of)`).test(t)) swap = 'current';
+  if (!swap && /§\d+ hi (?:de|do|dena|dedo|chahiye|lena|lunga|lungi|bhej|kar)\b/.test(t)) swap = 'all'; // "rasmalai hi de do" wants nothing but that
   if (swap !== 'named') setAct(LEAVE, 'drop');
   if (swap !== 'named') setAct(DISLIKE, 'drop', true);
   setAct(KEEP, 'keep');
@@ -323,6 +328,8 @@ export function read(text: string, limit = 1500, earlier?: string): Reading {
 
   const names = (s: string) => s.replace(/§(\d+)/g, (_, i) => all[Number(i)]?.name ?? '').trim();
   let count = dishes.length ? undefined : countOnly(t);
+  // "Wait no. 6. Meera is fasting": one part of the message is only a number, and there is no other number.
+  if (!count && !dishes.length && !/\?/.test(t) && (t.match(/\d+/g) ?? []).length === 1) count = t.split(/[.,;!]+/).map((x) => countOnly(x.trim())).find((c) => c?.how === 'set');
   let unsure: string | undefined;
   if (dishes.length) {
     // "Nah 2 is fine, but add vada pav x2": the first part is about the dish before this message.
@@ -338,10 +345,11 @@ export function read(text: string, limit = 1500, earlier?: string): Reading {
       from += part.length + 1;
     }
   }
-  const either = !swap && dishes.length > 1 && dishes.every((d) => d.act === 'want') && /§\d+ (?:or|ya) (?:the |a )?§/.test(t) && !/\b(?:add|order|get|give)\b/.test(t);
+  const either = !swap && dishes.length > 1 && dishes.every((d) => d.act === 'want') && /§\d+ (?:or|ya|vs|versus) (?:the |a )?§/.test(t) && !/\b(?:add|order|get|give)\b/.test(t);
   const only = dishes.every((d) => d.act === 'want') && /\b(?:just|only|sirf|bas) (?:the |my )?§/.test(t);
   const meaty = kind === 'veg' && dishes.length === 1 && dishes[0].words.some((w) => MEATS.has(w));
-  return { t, dishes, swap, only: only || undefined, either: either || undefined, unsure, count, people, max_price, max_eta_minutes: eta, kind: meaty ? undefined : kind };
+  const was = Number(text.toLowerCase().match(/\b(\d{1,2}) (?:is |are |to |toh )?(?:bahut |way |thoda )?(?:zyada|jyada|kam|too (?:much|many|less|few)|galat|wrong)\b|\binstead of (\d{1,2})\b|\b(\d{1,2}) (?:nahi|nahin|nhi)[ ,.]+(?:\w+ )?\d/)?.slice(1).find(Boolean)) || undefined;
+  return { t, was, dishes, swap, only: only || undefined, either: either || undefined, unsure, count, people, max_price, max_eta_minutes: eta, kind: meaty ? undefined : kind };
 }
 
 function countOnly(t: string): Reading['count'] {
