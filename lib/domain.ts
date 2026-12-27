@@ -69,7 +69,10 @@ const NAME_HINTS: Record<string, RegExp> = {
 const UNLABELLED: [RegExp, RegExp][] = [
   [/^(?:potato|aloo)$/, /aloo|potato|vada pav|pav bhaji|dabeli|bhel|pani puri|masala dosa|samosa|thali|fries|veg dum biryani/i],
   [/^(?:chickpea|chick pea|chana|chole|besan)$/, /chole|chana|chickpea|besan|pakoda|vada pav|bhel|pani puri|chaat|falafel|hummus/i],
-  [/^(?:lentil|dal|daal)$/, /\bdaa?l\b|sambar|idli|dosa|medu vada|khichdi|uttapam|papad|sprouts|thali/i],
+  [/^(?:lentil|(?:(?:urad|moong|mung|toor|arhar|masoor|chana) )?daa?l|urad|moong|toor|masoor)$/, /\bmakhani\b(?<!paneer makhani)|\bdaa?l\b|sambar|idli|dosa|medu vada|khichdi|uttapam|papad|sprouts|thali/i],
+  [/^rice$/, /rice|biryani|pulao|khichdi|idli|dosa|uttapam|thali|poha|kheer/i],
+  [/^(?:cocoa|chocolate)$/, /chocolate|cocoa|brownie/i],
+  [/^rajma$/, /rajma|kidney bean/i],
   [/^(?:mutton|lamb|red meat|beef|pork)$/, /mutton|lamb|rogan josh|keema|beef|pork/i],
   [/^(?:brinjal|baingan|eggplant|aubergine)$/, /brinjal|baingan|eggplant|aubergine/i],
   [/^(?:spinach|palak)$/, /spinach|palak/i],

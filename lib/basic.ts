@@ -8,7 +8,7 @@
 import { agreesTo } from './consent';
 import { dishHasAllergen, MAX_QUANTITY } from './domain';
 import { readChat, statedConstraints } from './limits';
-import { baseName, FROM, nameWords, read, type Kind, type Named, type Reading } from './read';
+import { baseName, nameWords, placeIn, read, withoutPlaces, type Kind, type Named, type Reading } from './read';
 
 export { askedDishes } from './read';
 
@@ -20,6 +20,8 @@ const CUISINES: [RegExp, string][] = [
   [/\bnorth indian\b/i, 'North Indian'], [/\bstreet food\b|\bsnacks?\b/i, 'Street Food'], [/\bhealthy\b/i, 'Healthy'], [/\bseafood\b/i, 'Seafood'],
 ];
 
+/** "₹200 each" is a limit for one plate. Any other amount is for the whole order. */
+const EACH = /\b(?:each|per (?:person|head|plate))\b/i;
 const NOT_SPICY = /\bmild(?:est)?\b|\b(?:less|not|no)(?: too| so| very)? (?:spicy|spice|hot|teekha|mirch)|\b(?:kam|bina) (?:teekha|mirch|spicy)|\b(?:teekha|teekhi|spicy|mirch|mirchi) (?:nahi|nahin|nhi|mat|na|kam)\b|\blight(?:er)?\b|\bhalka\b|\b(?:can'?t|cannot|don'?t|do not|doesn'?t|never|avoid|without|no)\b(?: [a-z]+){0,3} (?:spicy|spices?|teekha|mirch|hot food)\b/;
 
 /** What to search for. `reading` carries the rest: several dishes, changes and quantities. */
@@ -85,7 +87,7 @@ const asks = (text: string) => (/^\s*(?:is|are|was|were|does|do (?:they|we|i|the
 export function hasDetail(text: string) {
   if (isQuestion(text)) return false;
   const f = parseRequest(text);
-  return Boolean(f.query || f.cuisine || f.min_spice || f.max_spice || wantsAMeal(text) || FROM.test(text));
+  return Boolean(f.query || f.cuisine || f.min_spice || f.max_spice || wantsAMeal(text) || placeIn(text));
 }
 
 /** With a full cart, anything asked as a question is one. "Can you add a brownie?" is a polite request. */
@@ -133,9 +135,10 @@ function changes(before: Line[], now: Line[], reply: string) {
 
 export async function basicReply(history: History, call: Call): Promise<string> {
   const cart = await call('view_cart', {});
-  const reply = await respond(history, call, cart);
+  const heard: string[] = []; // a limit that this message ended, next to something else that it asked for
+  const reply = await respond(history, call, cart, heard);
   if (reply.startsWith('Order **')) return reply;
-  const note = changes(cart.items ?? [], (await call('__cart', {})).items ?? [], reply);
+  const note = [...heard.filter((x) => !reply.includes(x)), changes(cart.items ?? [], (await call('__cart', {})).items ?? [], reply)].filter(Boolean).join(' ');
   return note ? `${note}${reply ? `\n\n${reply}` : ''}` : reply;
 }
 
@@ -194,8 +197,10 @@ const PICKED = /^(?:(?:ok|okay|yes|the|option|number|no|#) ?)*([1-3])(?: (?:plea
 /** "Is Spice Junction 13 open?", "check if dosa junction is open", "spice junction 13 khula hai". */
 const OPEN = /^(.*\b(?:is|are|isn['’]?t|if|does) )?(?:the )?(.+?)(?: (?:place|restaurant|is|still|even|currently|right now|now))* (?:open|closed|close(?! to| by)|khul[aei]|band hai)\b/is;
 /** "Is it open?" means the restaurant that the chat is about. "Are you open?" and "is anything open?" name none. */
-const THERE = /^(?:its?|they|this|that|restaurant|place)$/i;
-const NOWHERE = /^(?:you|u|we|i|my|your|any\w*|all|every\w*|there|still|now|restaurants|places|kitchen|shop)\b/i;
+const THERE = /^(?:it(?:['’]?s)?|they(?:['’]?re)?|(?:this|that)(?:['’]?s)?|(?:this |that )?(?:restaurant|place|shop|kitchen))$/i;
+const NOWHERE = /^(?:you|u|we|i|my|your|any\w*|all|every\w*|there|still|now|restaurants|places|kitchen|shop|some\w*|(?:the )?orders?|offer|what\w*|which\w*|who)\b/i;
+/** Words that ask for more than the opening hours. */
+const DO_THIS = /\b(?:order|add|get|give|buy|make|change|swap|replace|remove|cancel|clear|want|need|chahiye|mangwa\w*|place it|book|send|from)\b/i;
 
 /** The reply to "not yet". The order stays in the cart, and an explicit "ok, place it" after this counts. */
 export const PAUSED = 'OK, I haven’t ordered anything.';
@@ -247,7 +252,7 @@ function beforeQuestion(text: string) {
   return r.count || r.only || r.swap || r.dishes.some((d) => d.n !== undefined || d.act === 'drop' || d.act === 'add') ? first : text;
 }
 
-async function respond(history: History, call: Call, cart: any): Promise<string> {
+async function respond(history: History, call: Call, cart: any, heard: string[]): Promise<string> {
   const before = history.slice(0, -1);
   const mine = before.filter((m) => m.role === 'user').map((m) => m.text);
   const text = bySort(inCartWords(beforeQuestion(afterQuestion(history.at(-1)!.text.trim())), cart.items ?? []), before, cart.items ?? []);
@@ -260,10 +265,11 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   // "Raita nahi hai?" asks for it, and does not take it out.
   if (/\?/.test(text) && r.dishes.length === 1 && /§0 (?:nahi|nahin|nhi) (?:hai|h|mil\w*)\b/.test(t)) r.dishes[0].act = 'want';
   const wanted = r.dishes.filter((d) => d.act === 'want' || d.act === 'add');
-  const restaurant = text.match(FROM)?.[1];
+  const restaurant = placeIn(text);
   const lineFor = (d: Named) => items.findLast((l) => fits(l, d));
   const last = current();
-  const chat = readChat([...mine, text]);
+  const saved = await call('__saved', {}); // limits from an earlier chat about this cart
+  const chat = readChat([...mine, text], '', saved);
   const blocked = items.filter((i) => chat.others.some((a) => dishHasAllergen(i, a)));
   const waiting = blocked.length ? `Your cart has ${listed(items)}. I can’t order it yet, because ${and(blocked.map((i) => `**${i.name}**`))} ${blocked.length > 1 ? 'contain' : 'contains'} ${allergyNames(chat.others.filter((a) => blocked.some((i) => dishHasAllergen(i, a))))}.`
     : last ? `Your order of ${listed(items)} for ${rupees(cart.total)} is still waiting. Reply **yes** to place it, or tell me what to change.` : '';
@@ -274,11 +280,12 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   // ---------------------------------------------------------------- helpers
 
   /** The dish the chat is about: the one named or changed last, not simply the last line of the cart. */
+  /** What "it" means. A warning counts only the first time: after "and one chikki", "make it 2" is about the chikki. */
   function current(): Line | undefined {
     for (let i = before.length - 1; i >= 0 && items.length > 1; i--) {
       const m = before[i];
       const names = m.role === 'assistant'
-        ? [...m.text.matchAll(/I (?:swapped \*\*.+?\*\* for (?:a different )?|changed )\*\*(.+?)\*\*|\*\*([^*]+)\*\* contains/g)].map((x) => items.find((l) => l.name === (x[1] ?? x[2])))
+        ? [...m.text.matchAll(/I (?:swapped \*\*.+?\*\* for (?:a different )?|changed )\*\*(.+?)\*\*|\*\*([^*]+)\*\* contains/g)].filter((x) => !x[2] || !before.slice(0, i).some((e) => e.role === 'assistant' && e.text.includes(x[0]))).map((x) => items.find((l) => l.name === (x[1] ?? x[2])))
         : read(m.text).dishes.filter((d) => d.act !== 'drop').map(lineFor);
       const found = names.filter((l): l is Line => Boolean(l));
       if (found.length) return found.at(-1);
@@ -302,14 +309,14 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   const show = async (note = '') => {
     const order = await preview(call, chat.others);
     // "For 3 people, 600 max" about a dish that costs more than that: change the number, and say it goes over.
-    const max = f.max_price && !r.dishes.length && !/\b(?:each|per (?:person|head|plate))\b/i.test(text) ? f.max_price : toldMax;
+    const max = f.max_price && !r.dishes.length && !EACH.test(text) ? f.max_price : toldMax;
     const over = max ? Number(order.match(/\*\*Total ₹([\d,]+)/)?.[1].replace(/,/g, '')) - max : 0;
     return [note, order, over > 0 && `That is ${rupees(over)} over your ${rupees(max!)}. Say **something cheaper** to change it.`].filter(Boolean).join('\n\n');
   };
   const find = async (name: string, place: string) =>
     (await call('search_restaurants', { query: `${name} ${place}`, limit: 1 })).restaurants?.[0]?.matching_dishes.find((d: any) => d.name === name) as Dish | undefined;
   /** "for two under ₹600" limits the whole order, not each plate. */
-  const perPlate = (want: Filters, said: string, plates: number): Filters => (want.max_price && plates > 1 && !/\b(?:each|per (?:person|head|plate))\b/i.test(said)
+  const perPlate = (want: Filters, said: string, plates: number): Filters => (want.max_price && plates > 1 && !EACH.test(said)
     ? { ...want, max_price: Math.floor(want.max_price / plates) } : want);
   /** "3 veg and 1 egg biryani": with several dishes, the word veg belongs to one of them. */
   const kindOf = (d?: Named) => d?.kind ?? (r.dishes.length > 1 ? undefined : r.kind);
@@ -334,8 +341,25 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   const whyNot = (found: any) => { const x = found.excluded_for_safety?.examples?.[0]; return x ? `: ${x.dish} ${x.reason}` : ''; };
   /** The search says why when it can: closed, over the price or the time, or a cuisine that this city does not have. */
   const reason = (found: any) => (found.warnings ?? []).filter((w: string) => /is closed and|safe match|^No restaurant in/.test(w)).join(' ');
+  const platesWanted = () => Math.max(1, wanted.length ? wanted.reduce((n, d) => n + (d.n ?? r.people ?? 1), 0) : r.people ?? 1);
+  /** The restaurant they named. `text` says what is wrong with it: closed, or not in this city. */
+  const visit = async (name: string) => {
+    const found = await call('search_restaurants', { query: name, include_closed: true, limit: 5 });
+    const same = (p: any) => p.name.toLowerCase().replace(/ \d+$/, '') === name.toLowerCase().replace(/ \d+$/, '') && (!/\d$/.test(name) || p.name.toLowerCase() === name.toLowerCase());
+    const places = (found.restaurants ?? []).filter(same);
+    const shut = reason(await call('search_restaurants', { query: name }));
+    const open = places.filter((p: any) => p.is_open);
+    return { places: open, text: open.length ? '' : / is closed /.test(shut) ? shut : found.match === 'full' ? `**${title(name)}** has nothing that fits your diet and allergies.` : `I couldn't find a restaurant called **${title(name)}** in ${found.city}.` };
+  };
+  /** The same. When the user gave one amount for several plates, the answer is about that amount, not about one plate. */
+  const why = (found: any) => {
+    const cheapest = reason(found).match(/cheapest safe match is (.+?) from (.+?), at ₹(\d+)/);
+    const plates = platesWanted();
+    return f.max_price && plates > 1 && cheapest && !EACH.test(text)
+      ? `The cheapest safe match is **${cheapest[1]}** from **${cheapest[2]}**, and ${plates} of them cost ${rupees(plates * Number(cheapest[3]))}. That is over your ${rupees(f.max_price)}.` : reason(found);
+  };
   const none = async (found: any, names: string[]) => {
-    const said = reason(found) || `I couldn't find ${names.length ? `${names.map((n) => `**${title(n)}**`).join(' or ')} in ${found.city}` : 'a safe match'}${f.max_price ? ` for ${rupees(f.max_price)}` : ''}${whyNot(found)}.`;
+    const said = why(found) || `I couldn't find ${names.length ? `${names.map((n) => `**${title(n)}**`).join(' or ')} in ${found.city}` : 'a safe match'}${f.max_price ? ` for ${rupees(f.max_price)}` : ''}${whyNot(found)}.`;
     if (last) return `${said} Your cart still has ${listed(items)}. You can name another dish.`;
     const ideas = await suggest();
     return ideas.includes(LISTED) ? `${said}\n\n${ideas}` : `${said} Would you like something else${reason(found) ? '' : ', such as a different dish or a higher budget'}?`;
@@ -385,7 +409,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   // "Will that empty my cart?" right after "Should I replace it?"
   if (last && swapAll && isAsking(text) && /\b(?:empty|clear|remove|replace|lose|delete|gone|khali|hat)\w*\b/.test(t)) return `Yes. If you say yes, ${listed(items)} would go. Nothing has changed so far. Should I replace it with ${swapAll[1]} from **${swapAll[2]}**?`;
   const limit = lastReply.match(LIMIT);
-  if (limit && !r.dishes.length && (takesIt(t) || r.count?.how === 'set')) return respond([...before, { role: 'assistant', text: '' }, { role: 'user', text: r.count ? `${r.count.n} ${limit[1].replace(/^\d+ /, '')}` : limit[1] }], call, cart);
+  if (limit && !r.dishes.length && (takesIt(t) || r.count?.how === 'set')) return respond([...before, { role: 'assistant', text: '' }, { role: 'user', text: r.count ? `${r.count.n} ${limit[1].replace(/^\d+ /, '')}` : limit[1] }], call, cart, heard);
   if (lastReply.includes(LISTED) && !r.dishes.length) {
     const nth = Number(text.toLowerCase().trim().match(PICKED)?.[1]) || (FIRST.test(t) ? order(t) : 0);
     const row = [...lastReply.matchAll(ROW)][nth - 1];
@@ -404,7 +428,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   const [, verb, tip] = lastReply.match(/Say \*\*(add|swap it for) (.+?)\*\* if you want it/) ?? [];
   if (tip && !r.dishes.length && !asks(text) && /\b(?:wo|woh|ye|yeh|that|it|this|isko|usko) (?:bhi|too|also|as well)\b|\b(?:add|include) (?:it|that|this|1|2|3)\b|\b(?:ye|wo|woh) (?:add|daal)\b|\b(?:wo|woh|ye|yeh|that) (?:wala|wali|it|1)\b/.test(t)) {
     const n = Number(t.match(/\b\d{1,2}\b/)?.[0]) || (verb === 'add' ? 1 : '');
-    return respond([...before, { role: 'assistant', text: '' }, { role: 'user', text: `${verb} ${n} ${tip}` }], call, cart);
+    return respond([...before, { role: 'assistant', text: '' }, { role: 'user', text: `${verb} ${n} ${tip}` }], call, cart, heard);
   }
 
   // ------------------------------------------------------ a yes to the order
@@ -433,11 +457,22 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   const unsafe = items.filter((i) => mineNow.some((a) => dishHasAllergen(i, a)));
   if (unsafe.length && (hasDetail(text) || asking || wanted.length)) {
     await remove(unsafe);
-    return `I took ${and(unsafe.map((i) => `**${i.name}**`))} out of your cart because it doesn’t fit your diet or allergies.\n\n${await respond(history, call, await call('view_cart', {}))}`;
+    return `I took ${and(unsafe.map((i) => `**${i.name}**`))} out of your cart because it doesn’t fit your diet or allergies.\n\n${await respond(history, call, await call('view_cart', {}), heard)}`;
   }
   const limits = [...(stated.allergens ?? []).map((a) => `no ${a.replace('_', ' ')}`), ...(stated.diet ? [`${stated.diet} food only`] : [])].join(', ');
-  const again = chat.fine.allergens.filter((a) => readChat(mine).allergens.includes(a));
-  if (again.length && !wanted.length && !asking) return last ? show(`OK, ${allergyNames(again)} ${again.length > 1 ? 'are' : 'is'} fine again.`) : `OK, ${allergyNames(again)} ${again.length > 1 ? 'are' : 'is'} fine again. What would you like?`;
+  const again = chat.fine.allergens.filter((a) => readChat(mine, '', saved).allergens.includes(a));
+  const fine = again.length ? `OK, ${allergyNames(again)} ${again.length > 1 ? 'are' : 'is'} fine again.` : '';
+  // "He'll eat at home, so drop the dal": the dal still has to go.
+  const onlyThat = !r.dishes.length && !r.count && !r.swap && !CANCEL(t) && !asking;
+  if (fine && onlyThat) return last ? show(fine) : `${fine} What would you like?`;
+  if (fine) heard.push(fine);
+
+  // "I eat non-veg now", about a diet that was stated earlier in this chat or saved with the cart.
+  const was = readChat(mine, '', saved).keep.diet;
+  if (was && was !== 'nonveg' && onlyThat && (chat.fine.meat || chat.fine.diet) && !hasDetail(text)) {
+    const now = { eggetarian: 'dishes with egg are fine now', veg: 'any vegetarian dish is fine now' }[chat.fine.diet as string] ?? 'meat, fish and egg are fine now';
+    return last ? show(`OK, ${now}.`) : `OK, ${now}. What would you like?`;
+  }
   // "Dairy is fine for my husband", "can I eat eggs in a brownie?": not a clear all-clear, so say that the limit holds.
   if (chat.held.length && !limits && !wanted.length && !hasDetail(text) && !tweaks(t)) return `I’m still leaving out ${allergyNames(chat.held)}. If that is fine for everyone in this order now, say **${allergyNames(chat.held)} ${chat.held.length > 1 ? 'are' : 'is'} fine**.${then}`;
   if (limits && !hasDetail(text) && !tweaks(t)) {
@@ -600,7 +635,7 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   // ---------------------------------------------------------------- actions
 
   async function suggest() {
-    const want = perPlate(filters, text, r.people ?? 1);
+    const want = perPlate(filters, text, platesWanted());
     const { found, options } = await search(undefined, want, 20, r.kind);
     const shown = before.filter((m) => m.role === 'assistant').map((m) => m.text).join('\n');
     const avoid = r.dishes.filter((d) => d.act === 'drop');
@@ -672,7 +707,12 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
 
   /** is_open decides, and the hours are only shown. Says nothing when the message is about something else. */
   async function isOpen(): Promise<string> {
-    const [, asked, said = ''] = text.slice(-200).match(OPEN) ?? [];
+    const message = text.slice(-200);
+    const [whole = '', asked = '', said = ''] = message.match(OPEN) ?? [];
+    // "Add 2 idli if it's open", "Dosa Point was closed yesterday, so get me a dosa": the request matters more than the hours.
+    const around = withoutPlaces(`${asked.replace(/\bcan you\b|\bplease\b/gi, ' ')} ; ${message.slice(whole.length)}`);
+    const more = read(around);
+    if (!whole || more.dishes.length || more.count || more.swap || DO_THIS.test(around) || DO_THIS.test(withoutPlaces(said))) return '';
     const name: string = THERE.test(said) ? cart.restaurant?.name ?? offer?.[2] ?? '' : said.replace(/[^a-z0-9 ]/gi, '');
     if (!name || NOWHERE.test(name)) return '';
     const found = await call('search_restaurants', { query: name, include_closed: true });
@@ -812,7 +852,6 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
   /** Adds, removes, swaps and counts the dishes that were named. */
   async function dishes(first?: string): Promise<string> {
     const notes: string[] = first ? [first] : [];
-    if (again.length) notes.push(`OK, ${allergyNames(again)} ${again.length > 1 ? 'are' : 'is'} fine again.`);
     if (r.unsure) notes.push(`I wasn’t sure what “${r.unsure}” means, so I left that part out.`);
     if (NOTE.test(t)) notes.push(NO_NOTES);
     if (!last && /\b(?:to|in|with) (?:that|my|the|this|last|same) order\b/.test(t)) {
@@ -933,8 +972,6 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     const four = () => fresh.slice(0, 4).map(label);
     if (fresh.length > 4) notes.push(`I can look for four dishes at a time, so I left out ${and(fresh.slice(4).map((d) => `**${title(label(d))}**`))}. Say **add** and the name to add more.`);
     if (fresh.length > 1) {
-      const shut = restaurant && reason(await call('search_restaurants', { query: restaurant }));
-      if (shut) notes.push(shut);
       const sold = await call('search_restaurants', { dishes: four() });
       const gone: string[] = sold.unavailable_dishes ?? [];
       if (gone.length && gone.length < fresh.length) {
@@ -946,7 +983,22 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
     const limitsHere = perPlate(filters, text, total);
     let picks: Pick[] = [];
     let place: any;
-    if (fresh.length > 1) {
+    if (fresh.length > 1 && restaurant) {
+      const { places, text: problem } = await visit(restaurant);
+      const elsewhere = `Say **${and(fresh.map((d) => `${quantityOf(d)} ${label(d)}`))}** without a restaurant name, and I’ll look everywhere near you.${last ? ` Your cart still has ${listed(items)}.` : ''}`;
+      if (problem) return `${problem} ${elsewhere}`;
+      const tables: { p: any; got: { d: Named; dish?: Dish }[]; blocked: any }[] = await Promise.all(places.slice(0, 3).map(async (p: any) => {
+        const dishes: any[] = (await call('get_menu', { restaurant_id: p.restaurant_id })).dishes ?? [];
+        const got: { d: Named; dish?: Dish }[] = fresh.slice(0, 4).map((d) => ({ d, dish: dishes.filter((x) => x.safe_for_you && fits(x, { words: d.words, kind: kindOf(d) }) && x.price <= (limitsHere.max_price ?? Infinity)).sort((a, b) => b.rating - a.rating)[0] }));
+        return { p, got, blocked: dishes.find((x) => !x.safe_for_you && fresh.some((d) => fits(x, { words: d.words, kind: kindOf(d) }))) };
+      }));
+      const [best] = tables.sort((a, b) => b.got.filter((x) => x.dish).length - a.got.filter((x) => x.dish).length);
+      const missing = best.got.filter((x) => !x.dish).map((x) => `**${title(label(x.d))}**`);
+      if (missing.length === best.got.length) return `**${best.p.name}** has no ${missing.join(' or ')}${best.blocked || f.max_price ? ' that fits what you asked for' : ''}. ${elsewhere}`;
+      if (missing.length) notes.push(`${best.p.name} has no ${missing.join(' or ')}${best.blocked || f.max_price ? ' that fits what you asked for' : ''}, so I left it out.`);
+      picks = best.got.flatMap((x) => (x.dish ? [{ dish: x.dish, quantity: quantityOf(x.d) }] : []));
+      place = best.p;
+    } else if (fresh.length > 1) {
       const together = await call('search_restaurants', { ...limitsHere, dishes: four() });
       if (together.error) return together.error.message;
       const [best] = together.restaurants;
@@ -969,7 +1021,22 @@ async function respond(history: History, call: Call, cart: any): Promise<string>
       if (meal && !f.cuisine && !name) options.sort(mealsFirst);
       const also = notes.length ? `${notes.join(' ')} ` : '';
       if (found.match === 'partial') options = options.filter((d) => !items.some((i) => i.dish_id === d.dish_id));
-      if (options.length && found.match === 'partial') return offerText(options[0], `${also}${reason(found) || `I couldn't find ${fresh[0] ? label(fresh[0]) : 'that'} in ${found.city}${whyNot(found)}.`} ${last ? `Your cart still has ${listed(items)}. ` : ''}`);
+      // "Masala dosa from Dosa Junction 7", which has none: that is not the same as "there is none in the city".
+      if (restaurant && name && (!options.length || found.match === 'partial')) {
+        const { text: problem } = await visit(restaurant);
+        const elsewhere = await call('search_restaurants', { ...limitsHere, query: name, limit: 5, veg_only: kindOf(fresh[0]) === 'veg' || undefined });
+        const near = elsewhere.match === 'partial' ? undefined : (elsewhere.restaurants ?? []).flatMap((p: any) => p.matching_dishes.map((d: any) => ({ ...d, r: p }))).find((d: any) => !kindOf(fresh[0]) || fits(d, { words: [], kind: kindOf(fresh[0]) }));
+        const said = `${also}${problem || `**${title(restaurant)}** has no ${label(fresh[0])}${f.max_price ? ' for that price' : ''}${whyNot(found)}.`} ${last ? `Your cart still has ${listed(items)}. ` : ''}`;
+        if (near) return offerText(near, said);
+        if (problem && !elsewhere.error) return `${said}${reason(elsewhere) || `I couldn't find ${label(fresh[0])} anywhere else in ${found.city} either.`} You can name another dish.`;
+      }
+      // "Chicken biryani, not too spicy", and every one is spicy: say so, and offer the one that comes closest.
+      if (name && (f.max_spice || f.min_spice) && (!options.length || found.match === 'partial')) {
+        const any = await search(name, { ...limitsHere, max_spice: undefined, min_spice: undefined } as Filters, 20, kindOf(fresh[0]));
+        const [near] = any.found.match === 'partial' ? [] : any.options.sort((a, b) => (f.max_spice ? 1 : -1) * (a.spice_level - b.spice_level) || b.rating - a.rating);
+        if (near) return offerText(near, `${also}The ${f.max_spice ? 'mildest' : 'spiciest'} ${label(fresh[0])} I can find has spice level ${near.spice_level} of 5. ${last ? `Your cart still has ${listed(items)}. ` : ''}`);
+      }
+      if (options.length && found.match === 'partial') return offerText(options[0], `${also}${why(found) || `I couldn't find ${fresh[0] ? label(fresh[0]) : 'that'} in ${found.city}${whyNot(found)}.`} ${last ? `Your cart still has ${listed(items)}. ` : ''}`);
       if (!options.length) return `${also}${await none(found, name ? [label(fresh[0])] : [])}`;
       if (found.excluded_for_safety.allergen) notes.push(`I left out ${found.excluded_for_safety.allergen} dish${found.excluded_for_safety.allergen > 1 ? 'es' : ''} because of allergies.`);
       picks = [{ dish: options[0], quantity: quantityOf(fresh[0]) }];

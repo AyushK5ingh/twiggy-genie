@@ -74,4 +74,65 @@ describe('adding a limit is loose, taking one away is strict', () => {
     for (const part of ['my son and i ', 'no nuts for my son, ', 'dairy is fine and ', 'all of that is out ', 'veg hai ', 'he is ']) statedConstraints([part.repeat(600).slice(0, 4000)]);
     expect(performance.now() - started).toBeLessThan(1500);
   });
+
+  // Found by a review of these rules. Each line is: the chat, then diet | allergies | the ones of somebody else | diet for new dishes only.
+  it('reads the sentences that a review got wrong answers for', () => {
+    const T = (chat: string, want: string) => {
+      const c = readChat(chat.split(' / '));
+      expect(`${c.diet ?? 'any'}|${[...c.allergens].sort().join(',')}|${[...c.others].sort().join(',')}|${c.picks.diet ?? ''}`, chat).toBe(want);
+    };
+    for (const x of ['severely', 'highly', 'very', 'extremely', 'super', 'deathly', 'badly', 'slightly', 'seriously', 'terribly', 'quite']) { T(`i am ${x} allergic to dairy`, 'any|dairy||')
+    T(`neha is ${x} allergic to dairy`, 'any|dairy|dairy|'); }
+    T('emily is allergic to dairy', 'any|dairy|dairy|')
+    T("i'm super duper allergic to dairy", 'any|dairy||');
+    T('i am severely allergic to dairy / dairy is fine for the rest of us', 'any|dairy||')
+    T('i am severely allergic to dairy / my friend bailed, just me now', 'any|dairy||');
+    T('i am allergic to shell fish', 'any|shellfish||');
+    for (const x of ['i eat dairy and i get sick', 'i eat dairy, i die', "i can eat dairy, i'd be in hospital", 'i eat dairy so i can throw up', 'dairy is ok. i will just take my epipen', 'for my husband, dairy is fine', 'the second dish is for my son, dairy is okay', 'dairy is fine for everyone. i mean everyone else', 'one order for my friend, no allergies here', 'dairy is fine. just kidding', 'yeah right, dairy is fine', 'my husband is easy: dairy is fine', 'my son is not allergic, dairy is fine', 'dairy is fine. for my husband', 'dairy is fine for everyone, i will have something else', 'dairy is fine for all, excluding me', 'waiter: dairy is fine', 'imagine: dairy is fine', 'dairy is fine for me. not really', 'mere husband ke liye, dairy chalega']) T(`i am allergic to dairy / ${x}`, 'any|dairy||');
+    T('i am allergic to dairy / dairy is fine', 'any|||')
+    T('i am allergic to dairy / ok dairy is fine for everyone now', 'any|||')
+    T('i eat dairy and i get sick', 'any|dairy||');
+    for (const x of ["my wife can't make it, so just me. and my son", 'my wife is not joining, only me, and my son', "my wife isn't coming. it's just me, my son", 'my wife is not eating, so just me and then my son', "my wife can't make it"]) T(`my son is allergic to dairy / ${x}`, 'any|dairy|dairy|');
+    T('my son is allergic to dairy / my son is not coming', 'any|||')
+    T("priya can't have milk stuff but she just bailed on us", 'any|||')
+    T("priya can't have milk stuff / she just bailed on us", 'any|||')
+    T("Neha can't have peanuts, Rohit can't have egg / Neha just cancelled, she's gone home, so only Rohit and me now", 'any|egg|egg|');
+    T('my son is allergic to dairy / is my son not coming?', 'any|dairy|dairy|')
+    T('my friend is allergic to dairy / my friend bailed, just me now', 'any|||');
+    T("i am vegan / if i'm not vegan what can i eat?", 'veg|dairy,egg||')
+    T("i am vegan / why do you think i'm not vegan", 'veg|dairy,egg||')
+    T("i am jain / are you saying i'm not jain?", 'jain|||')
+    T('i am jain / sorry, i am not jain, just vegetarian', 'veg|||')
+    T('i am vegan / i am not vegan, just vegetarian', 'veg|||');
+    for (const x of ["i don't do dairy", "i'm not supposed to eat dairy", 'i break out in hives with dairy', 'i have an allergy with dairy', '1 rava upma w/o dairy please', 'i swell up with dairy', 'i vomit with dairy', 'i get sick with dairy', 'dairy makes me puke', "i shouldn't be eating dairy", 'dairy is banned for me', 'doctor asked me not to eat dairy', 'i am allergic 2 dairy', 'dairy? never', 'last time i ate dairy i went to the hospital']) T(x, 'any|dairy||');
+    for (const x of ['vegeterian', 'vegitarian', 'vegetarain', 'vegetrian', 'veggie']) T(`i am ${x}`, 'veg|||')
+    T('we r veg', 'veg|||')
+    T('100% veg', 'veg|||')
+    T('i am 100% veg', 'veg|||')
+    T('i am plant based', 'veg|dairy,egg||')
+    T('i am eggatarian', 'eggetarian|||');
+    T('i am allergic to urad dal', 'any|urad dal||')
+    T('i am allergic to rice and dairy', 'any|dairy,rice||')
+    T('i am allergic to jackfruit and rajma', 'any|jackfruit,rajma||')
+    T('i am allergic to rice', 'any|rice||')
+    T('i am allergic to dairy and love spice', 'any|dairy||');
+    T('my friend is vegetarian / 1 butter chicken for me', 'any|||')
+    T('my friend is vegetarian / 1 butter chicken for me / and something spicy for her', 'any|||veg');
+    for (const x of ['one of us is vegetarian', 'some of us are vegetarian, some eat meat', 'everyone is veg except me', "my girlfriend's family is vegetarian but it's just us tonight", 'half of us are vegetarian', 'my family is veg, i am not', 'sab veg hai mere alawa']) T(x, 'any|||veg');
+    for (const x of ['why is there no paneer?', 'no paneer dishes?', "i can't eat paneer every day", "i don't need gluten free", "i don't want eggless", 'i am itching for prawns', 'no fish or prawns on the menu?', 'you have no fish', 'not gluten free', "doesn't need to be egg free", 'no eggless please']) T(x, 'any|||');
+    T('i am vegetarian / forget the veg thing', 'any|||')
+    T('i am vegetarian / i want non veg', 'any|||')
+    T('my family is vegetarian', 'veg|||')
+    T('we are both veg', 'veg|||')
+    T('i am vegetarian / i eat eggs', 'eggetarian|||');
+  });
+
+  it('starts from the limits that were saved with the cart', () => {
+    const saved = { allergens: ['dairy', 'egg'], theirs: { egg: ['neha'] } };
+    expect(readChat(['2 idli'], '', saved)).toMatchObject({ allergens: ['dairy', 'egg'], others: ['egg'] });
+    expect(readChat(['neha is not coming'], '', saved)).toMatchObject({ allergens: ['dairy'], fine: { allergens: ['egg'] } });
+    expect(readChat(['dairy is fine now'], '', saved)).toMatchObject({ allergens: ['egg'], fine: { allergens: ['dairy'] } });
+    expect(readChat(['i am not jain, just vegetarian'], '', { diet: 'jain' }).fine.diet).toBe('veg');
+    expect(readChat(['i eat eggs'], '', { diet: 'veg' }).fine.diet).toBe('eggetarian');
+  });
 });

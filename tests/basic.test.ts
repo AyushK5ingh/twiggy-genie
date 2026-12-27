@@ -20,7 +20,8 @@ async function chat(profile = {}) {
   };
   const cart = async () => ((await viewCart({ user } as never)) as Json).items.map((i: Json) => `${i.quantity} ${i.name.toLowerCase()}`).join(', ');
   const order = async () => ((await trackOrder({ user } as never).catch(() => null)) as Json)?.status ?? null;
-  return { say, cart, order, user };
+  const startOver = () => history.splice(0); // a new chat, with the same cart
+  return { say, cart, order, user, startOver };
 }
 
 describe('basic mode', () => {
@@ -435,5 +436,63 @@ describe('basic mode', () => {
     await d.say('2 butter chicken 2 dal makhani'); await d.say('karan is jain btw');
     await d.say('get him whatever works, remove one dal'); // dal is not Jain food, and one less is still fine
     expect(await d.cart()).toMatch(/2 butter chicken.*1 dal makhani/);
+  });
+  it('orders only from the restaurant that was named', async () => {
+    const first = async (said: string) => { const c = await chat({ diet: 'nonveg', city: 'Bengaluru' }); return { reply: await c.say(said), cart: await c.cart() }; };
+    expect(await first('lemon rice from spice junction')).toMatchObject({ reply: expect.stringMatching(/^Spice Junction 13 is closed .* Would you like that instead\?$/), cart: '' });
+    expect(await first('2 masala dosa from sweet junction')).toMatchObject({ reply: expect.stringMatching(/^Sweet Junction 91 is closed/), cart: '' });
+    expect(await first('masala dosa from dosa junction 7')).toMatchObject({ reply: expect.stringMatching(/^\*\*Dosa Junction 7\*\* has no masala dosa\. The closest safe option is \*\*Masala Dosa/), cart: '' });
+    expect(await first('1 idli and 1 medu vada from dosa junction 7')).toMatchObject({ reply: expect.stringMatching(/^\*\*Dosa Junction 7\*\* has no \*\*Idli\*\* or \*\*Medu Vada/), cart: '' });
+    expect(await first('idli and vada from royal house')).toMatchObject({ reply: expect.stringMatching(/couldn't find a restaurant called \*\*Royal House/), cart: '' });
+    expect((await first('chaat hub se 2 masala dosa')).cart).toMatch(/^2 masala dosa/);
+    expect((await first('1 idli and 1 medu vada from chaat hub')).cart).toMatch(/^1 idli.*, 1 medu vada/);
+  });
+  it('tells the hours only when that is the question', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Bengaluru' });
+    expect(await c.say('is spice junction open right now')).toMatch(/^\*\*Spice Junction 13\*\* is closed/);
+    await c.say('order masala dosa from a place open now');
+    expect(await c.cart()).toMatch(/^1 masala dosa/);
+    await c.say('add 2 medu vada if the restaurant is open'); await c.say('make it 3 if the restaurant is open');
+    expect(await c.cart()).toMatch(/^1 masala dosa[^,]*, 3 medu vada/);
+    expect(await c.say("check if it's open")).toMatch(/^\*\*Chaat Hub 1\*\* is open/);
+    await c.say('the place is closed? then cancel');
+    expect(await c.cart()).toBe('');
+    await c.say('dosa junction 7 was closed yesterday, so get me gulab jamun');
+    expect(await c.cart()).toMatch(/^1 gulab jamun/);
+  });
+  it('answers one budget for several plates with that amount', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Bengaluru' });
+    const reply = await c.say('2 masala dosa for 300 total');
+    expect(reply).toMatch(/2 of them cost ₹544\. That is over your ₹300/);
+    for (const [, price] of reply.matchAll(/^\d\. .*?₹(\d+)/gm)) expect(Number(price)).toBeLessThanOrEqual(150);
+  });
+  it('lets a new chat end a limit that was saved with the cart', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Bengaluru' });
+    await c.say('2 masala dosa'); await c.say('neha is allergic to egg'); await c.say('and i am vegetarian');
+    c.startOver();
+    expect(await c.say('add 1 butter chicken')).not.toMatch(/Reply \*\*yes/);
+    c.startOver();
+    await c.say('neha is not coming'); expect(await c.say('i eat non veg now')).toMatch(/^OK, meat, fish and egg are fine now\./);
+    c.startOver();
+    expect(await c.say('1 egg fried rice')).toMatch(/Should I replace it with \*\*1 × Egg Fried Rice/);
+  });
+  it('hears both halves when a guest with an allergy stays home', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Bengaluru' });
+    await c.say('2 butter chicken 1 paneer butter masala n 1 dal makhani');
+    expect(await c.say('oh wait rohan cant have dairy')).toMatch(/dairy is fine for the rest of us/);
+    expect((await c.say('hmm leave it he will eat at home. so only 3 ppl, drop the dal')).match(/dairy is fine again/g)).toHaveLength(1);
+    expect(await c.cart()).toMatch(/^2 butter chicken, 1 paneer butter masala$/);
+  });
+  it('keeps a friend’s allergy the friend’s, also after another dish is added', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Bengaluru' });
+    await c.say('gulab jamun 4 n 2 rasmalai'); await c.say('sanas lactose intolerant what can she have');
+    await c.say('chikki chalega. one of that');
+    expect(await c.say('she wont share so make it 2')).toMatch(/contains dairy, so I can’t place this order yet/);
+    expect(await c.cart()).toMatch(/^4 gulab jamun, 2 rasmalai[^,]*, 2 peanut chikki/);
+  });
+  it('says when nothing is mild enough, and offers the mildest', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    expect(await c.say('chicken biryani, not too spicy')).toMatch(/The mildest chicken biryani I can find has spice level \d of 5\. .*Would you like that instead\?$/);
+    expect(await c.cart()).toBe('');
   });
 });

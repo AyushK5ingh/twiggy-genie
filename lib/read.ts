@@ -72,7 +72,14 @@ export function fixSpelling(w: string): string {
 // ------------------------------------------------------------- dish names
 
 /** "from Sweet Corner 85" names a restaurant. Its words and number are not a cuisine or a quantity. */
-export const FROM = /\bfrom ((?:(?!under|below|within|for|in|max|any)[a-z']+ ){1,3}\d{1,3})\b/i;
+/** Every restaurant in the data has a name like "Dosa Junction 7". People leave the number out. */
+const PLACE = '(?:biryani|chaat|coastal|desi|dosa|dragon|green|grill|masala|royal|spice|sweet|tadka|tiffin|urban) (?:cafe|co|corner|darbar|express|house|hub|junction|kitchen|point)(?: \\d{1,3})?';
+const FROM = new RegExp(`\\bfrom ((?:(?!under|below|within|for|in|max|any|a|an|the|your)[a-z']+ ){1,3}\\d{1,3})\\b|\\b(?:from|at) (?:the )?(${PLACE})\\b|\\b(${PLACE}) (?:se|wale? se)\\b`, 'i');
+const ANY_PLACE = new RegExp(`\\b${PLACE}\\b`, 'gi');
+/** The restaurant that this message wants to order from. */
+export const placeIn = (text: string) => text.match(FROM)?.slice(1).find(Boolean);
+/** The message without restaurant names: "Dosa Junction" is not a dosa, and "Sweet Corner" is not a dessert. */
+export const withoutPlaces = (text: string) => text.replace(FROM, ' ').replace(ANY_PLACE, ' ');
 
 /** "naan" or "masala dosa", but not "onion" and not a mere part of a dish, such as "butter" or "paneer". */
 export const isDish = (name: string) => { const w = nameWords(name); return w.length > 0 && w.every(isDishWord) && !w.every((x) => NOT_ALONE.has(x) || INGREDIENT.has(x) || LOOSE.has(x)); };
@@ -223,7 +230,7 @@ const NOT_FOOD: [RegExp, string][] = [[/\bda+l ?(?:dena|dijiye|dijiyega|dijiega|
 
 /** Reads the first `limit` letters. Allergies are read elsewhere, from the whole message. */
 export function read(text: string, limit = 1500, earlier?: string): Reading {
-  let t = withoutLimits(text.slice(0, limit).replace(/[’‘]/g, "'").replace(FROM, ' ').replace(/\bw\/o\b/gi, 'without').toLowerCase(), earlier).replace(/\bbowls? of\b/g, ' ');
+  let t = withoutLimits(withoutPlaces(text.slice(0, limit).replace(/[’‘]/g, "'")).replace(/\bw\/o\b/gi, 'without').toLowerCase(), earlier).replace(/\bbowls? of\b/g, ' ');
   for (const [re, to] of NOT_FOOD) t = t.replace(re, to);
   t = plain(t);
 

@@ -3,11 +3,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
 import { askedDishes, basicReply, hasDetail, PAUSED, previewText, type History } from './basic';
-import { pendingConfirmation, rememberForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
+import { pendingConfirmation, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
 import { agreesTo, asksToOrder, INVITE, showsOrder, soundsLikeOrdering } from './consent';
 import { tighten } from './domain';
-import { readChat } from './limits';
+import { readChat, type Saved } from './limits';
 import { candidates, rest } from './llm';
 import { createTwiggyServer } from './mcp';
 import { baseName } from './read';
@@ -104,10 +104,11 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   // After "not yet" or "there is no chai", a plain "ok" is not enough. "Ok, place it" is, because those replies asked nothing else.
   const explicit = /\b(?:place|order|confirm|go ahead|go for it|check ?out|book|send)\b/i.test(latest);
   const lastReply = (explicit ? replies.findLast((x) => !x.startsWith(PAUSED) && /\?|\breply\W+yes\b/i.test(x)) : replies.at(-1)) ?? '';
-  const chat = readChat(options.said ?? history.filter((m) => m.role === 'user').map((m) => m.text));
   // What the user said in an earlier chat about this cart still counts, also while a swap empties the cart for a moment.
+  const earlier: Saved = await savedForCart(user.id);
+  const chat = readChat(options.said ?? history.filter((m) => m.role === 'user').map((m) => m.text), '', earlier);
   const saved = await rememberForCart(user.id, chat.keep, chat.fine);
-  const limits = { user, stated: tighten(saved, chat), keep: tighten(saved, chat.keep), picks: chat.picks };
+  const limits = { user, stated: tighten(saved, chat), keep: { ...tighten(saved, chat.keep), theirs: chat.keep.theirs }, picks: chat.picks };
   const before = await viewCart(limits);
   const shown = Boolean(waiting && waiting.total === before.total && showsOrder(lastReply, before) && asksToOrder(lastReply));
   const saidYes = agreesTo(latest, before) && shown;
@@ -244,7 +245,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     // The model may have filled the cart before it failed. Finish that order instead of adding a second dish.
     const current = cartChanged ? await traced('preview_order', {}) : null;
     const text = current && !current.error ? previewText(current) : await basicReply(history, async (name, args) =>
-      name === '__pending_confirmation' ? { ...waiting, shown } : name === '__cart' ? viewCart(ctx) : name === '__usual' ? { dishes: await usualDishes(user) } : traced(name, args));
+      name === '__pending_confirmation' ? { ...waiting, shown } : name === '__cart' ? viewCart(ctx) : name === '__saved' ? earlier : name === '__usual' ? { dishes: await usualDishes(user) } : traced(name, args));
     while (queue.length) yield queue.shift()!;
     yield { type: 'text', delta: text };
     yield { type: 'done', model: 'basic', usage, toolCalls };

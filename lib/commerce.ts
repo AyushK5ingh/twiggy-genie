@@ -7,6 +7,7 @@ import {
   type Constraints, type Diet, type Dish, type OrderStatus,
 } from './domain';
 import { AppError } from './errors';
+import type { Saved } from './limits';
 
 export type Restaurant = {
   id: string; name: string; city: string; cuisine: string; description: string; lat: number; lng: number;
@@ -21,7 +22,7 @@ export type Ctx = {
   user: User;
   stated?: Partial<Constraints>;
   /** The part of `stated` that stays with the cart after this chat. A friend's diet in a group order never does. */
-  keep?: Partial<Constraints>;
+  keep?: Saved;
   /** Holds only for dishes that are still being chosen: "something veg", "my friend is Jain". It never makes a dish in the cart unsafe. */
   picks?: Partial<Constraints>;
   turn?: { startedAt: Date; affirmative: boolean };
@@ -48,20 +49,33 @@ async function currentLimits(sql: Tx, ctx: Ctx, extraAllergens?: string[], choos
 /** Assistants often repeat allergies from the profile or from friends. Those have their own lifetime, so they are not saved with the cart. */
 const newAllergens = ({ user }: Ctx, said?: string[]) => normalizeAllergens(said).filter((a) => !user.allergens.includes(a) && !user.group_allergens?.includes(a));
 
-/** Saves limits with the cart, if it has dishes. They end when the order is placed or the cart is emptied. */
-async function remember(tx: Tx, userId: string, add?: Partial<Constraints>, fine: { allergens: string[]; meat: boolean } = { allergens: [], meat: false }) {
-  const [row] = await tx<{ stated: Partial<Constraints> }[]>`select stated from carts where user_id=${userId} for update`;
+/** What the latest message takes back. `diet` is what is left of it: Jain to veg, veg to egg. */
+type Fine = { allergens: string[]; meat: boolean; diet?: Diet };
+
+/** Saves limits with the cart, if it has dishes. They end when the order is placed or the cart is emptied. `theirs` are somebody else's. */
+async function remember(tx: Tx, userId: string, add?: Saved, fine: Fine = { allergens: [], meat: false }) {
+  const [row] = await tx<{ stated: Saved }[]>`select stated from carts where user_id=${userId} for update`;
   const [{ filled }] = await tx`select exists (select 1 from cart_items where user_id=${userId}) as filled`;
   if (!row || !filled) return NO_LIMITS;
   const before = tighten(NO_LIMITS, row.stated);
-  const next = tighten({ diet: fine.meat ? 'nonveg' : before.diet, allergens: before.allergens.filter((a) => !fine.allergens.includes(a)) }, add);
-  if (JSON.stringify(next) !== JSON.stringify(before)) await tx`update carts set stated=${tx.json(next)} where user_id=${userId}`;
+  const next = tighten({ diet: fine.meat ? 'nonveg' : fine.diet ?? before.diet, allergens: before.allergens.filter((a) => !fine.allergens.includes(a)) }, add);
+  const mine = (from: Saved | undefined, a: string) => from?.allergens?.includes(a) && !from.theirs?.[a];
+  const theirs = next.allergens.filter((a) => !mine({ ...row.stated, allergens: before.allergens.filter((x) => !fine.allergens.includes(x)) }, a) && !mine(add, a));
+  const stated: Saved = theirs.length ? { ...next, theirs: Object.fromEntries(theirs.map((a) => [a, add?.theirs?.[a] ?? row.stated.theirs?.[a] ?? []])) } : next;
+  if (JSON.stringify(stated) !== JSON.stringify(row.stated)) await tx`update carts set stated=${tx.json(stated)} where user_id=${userId}`;
   return next;
 }
 
-export async function rememberForCart(userId: string, add?: Partial<Constraints>, fine?: { allergens: string[]; meat: boolean }): Promise<Constraints> {
+export async function rememberForCart(userId: string, add?: Saved, fine?: Fine): Promise<Constraints> {
   const sql = await db();
   return sql.begin((tx) => remember(tx as unknown as Tx, userId, add, fine)) as Promise<Constraints>;
+}
+
+/** What this cart was asked to be free of, also in an earlier chat. */
+export async function savedForCart(userId: string): Promise<Saved> {
+  const sql = await db();
+  const [row] = await sql<{ stated: Saved }[]>`select stated from carts where user_id=${userId}`;
+  return row?.stated ?? {};
 }
 
 /** An empty cart has no limits of its own. */
@@ -383,7 +397,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string
   const sql = await db();
   const { mode = 'add', quantity = 1 } = input;
   const userId = ctx.user.id;
-  const add = tighten(tighten(NO_LIMITS, ctx.keep), { allergens: newAllergens(ctx, input.exclude_allergens) });
+  const add: Saved = { ...tighten(tighten(NO_LIMITS, ctx.keep), { allergens: newAllergens(ctx, input.exclude_allergens) }), theirs: ctx.keep?.theirs };
   // Saved first, on its own: if this dish is refused below, the allergy must still count for the dishes already in the cart.
   if (input.exclude_allergens?.length) await rememberForCart(userId, add);
   return sql.begin(async (raw) => {
