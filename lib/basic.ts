@@ -7,7 +7,7 @@ import { isAffirmative, statedConstraints } from './domain';
 type Call = (name: string, args: Record<string, unknown>) => Promise<any>;
 export type History = { role: 'user' | 'assistant'; text: string }[];
 
-const NUMBER: Record<string, number> = { one: 1, a: 1, ek: 1, two: 2, do: 2, couple: 2, three: 3, teen: 3, four: 4, char: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12 };
+const NUMBER: Record<string, number> = { zero: 0, one: 1, a: 1, ek: 1, two: 2, do: 2, couple: 2, three: 3, teen: 3, four: 4, char: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12 };
 const DISHES = 'biryani dosa idli vada upma paneer dal thali noodle manchurian rice chikki jamun rasmalai brownie custard salad khichdi chaat puri bhaji pav bhel dabeli paratha bhature roll prawn crab fish chicken mutton egg rogan kung pao schezwan chilli lemon jeera millet quinoa sprout'.split(' ');
 const CUISINES: [RegExp, string][] = [
   [/\bchinese\b/i, 'Chinese'], [/\bdesserts?\b|\bsweets?\b|\bmeetha\b/i, 'Desserts'], [/\bsouth indian\b/i, 'South Indian'],
@@ -59,8 +59,13 @@ const wantsAMeal = (text: string) => {
   return /\b(lunch|dinner|breakfast|meal|food|khana)\b/i.test(text) && Boolean(parseRequest(text).max_price || stated.diet || stated.allergens?.length || /\bjain\b/i.test(text));
 };
 
+/** "Does the dal have nuts?" wants an answer. "Do you have dal?" and "what's good for dinner?" want food. */
+export const isQuestion = (text: string) => (/^\s*(?:is|are|was|were|does|do|did|has|why|how|when|who)\b/i.test(text) && !/^\s*(?:(?:is|are) there|do (?:you|u)|how about)\b/i.test(text))
+  || (/^\s*(?:what|which)\b/i.test(text) && !/\b(?:suggest|recommend|good|best|eat|have|order|get|options?)\b/i.test(text));
+
 /** True when a request gives us something to search for, so no question is needed. */
 export function hasDetail(text: string) {
+  if (isQuestion(text)) return false;
   const f = parseRequest(text);
   return Boolean(f.query || f.cuisine || f.min_spice || f.max_spice || wantsAMeal(text) || /from [A-Z][\w' ]+? \d{1,3}\b/.test(text));
 }
@@ -92,27 +97,51 @@ export async function basicReply(history: History, call: Call): Promise<string> 
       return added.error ? added.error.message : await preview(call);
     }
   }
-  if (/\b(track|where is|where's|status|kahan)\b/.test(t)) {
+  if (/\b(track|where is|where's|status|kahan|when (?:will|is))\b/.test(t)) {
     const o = await call('track_order', {});
     return o.error ? o.error.message : `Order **${o.order_id}** from ${o.restaurant.name} is ${o.status.toLowerCase().replaceAll('_', ' ')}. About ${o.minutes_left} minutes left.`;
   }
   if (/\bcancel\b/.test(t) && /order/.test(t)) {
+    if (/\b(?:don'?t|don’t|do not|not|never|how|can i|could i|what|if|why|mat|nahi|nahin)\b/.test(t)) return 'I haven’t cancelled anything. To cancel, say **cancel my order**. You can do that until the restaurant starts cooking.';
     const o = await call('track_order', {});
     if (o.error) return o.error.message;
     const c = await call('cancel_order', { order_id: o.order_id });
     return c.error ? c.error.message : `Order **${c.order_id}** is cancelled.`;
   }
 
-  const qty = t.match(/\bmake (?:it|that) (\d{1,2}|[a-z]+)\b/)?.[1];
-  if (qty) {
-    if (!last) return 'Make what two? Your cart is empty. Which dish would you like?';
-    const added = await call('add_to_cart', { dish_id: last.dish_id, quantity: NUMBER[qty] ?? (Number(qty) || 1), mode: 'set' });
+  if (isQuestion(text)) {
+    const query = parseRequest(text).query;
+    const about = cart.items?.find((l: any) => query?.split(' ').some((w) => l.name.toLowerCase().includes(w.replace(/s$/, ''))))
+      ?? (query ? (await call('search_restaurants', { query, limit: 1 })).restaurants?.[0]?.matching_dishes[0] : last);
+    if (!about) return 'I can’t answer that in basic mode. I can find dishes, change your cart, place an order after your yes, and track it.';
+    const kind = { veg: 'vegetarian', egg: 'made with egg', nonveg: 'non-vegetarian' }[about.veg_type as string];
+    return `**${about.name}** costs ${rupees(about.unit_price ?? about.price)}, is ${kind}, and has spice level ${about.spice_level} of 5. ${about.allergens.length ? `The menu says it contains ${about.allergens.join(', ').replaceAll('_', ' ')}.` : 'The menu lists no allergens for it.'} I haven’t changed your cart.`;
+  }
+
+  const make = t.match(/\bmake (?:it|that) (\d{1,2}|[a-z]+)\b/)?.[1];
+  const count = make && (NUMBER[make] ?? (/^\d+$/.test(make) ? Number(make) : undefined));
+  if (make && !last) return 'Make what two? Your cart is empty. Which dish would you like?';
+  if (/\b(?:remove|delete|take out|hata|hatao)\b/.test(t) || count === 0) {
+    if (!last) return 'Your cart is already empty.';
+    const said = t.split(/[^a-z]+/).filter((w) => w.length > 2).map((w) => w.replace(/s$/, ''));
+    const all = /\b(?:everything|all|cart|sab)\b/.test(t);
+    const named = cart.items.filter((l: any) => l.name.toLowerCase().split(/[^a-z]+/).some((w: string) => w.length > 2 && said.includes(w.replace(/s$/, ''))));
+    const gone = all ? cart.items : named.length ? named : count === 0 || /\b(?:it|that|this)\b/.test(t) ? [last] : [];
+    if (!gone.length) return 'That isn’t in your cart, so I haven’t changed anything.';
+    for (const l of gone) await call('add_to_cart', { dish_id: l.dish_id, quantity: 0, mode: 'set' });
+    const names = gone.map((l: any) => l.name).join(' and ');
+    return gone.length === cart.items.length ? `I removed ${names}. Your cart is empty now.` : `I removed ${names}.\n\n${await preview(call)}`;
+  }
+  if (make && count !== undefined) {
+    const added = await call('add_to_cart', { dish_id: last.dish_id, quantity: count, mode: 'set' });
     return added.error ? added.error.message : await preview(call);
   }
+  if (make && !parseRequest(text).query && !parseRequest(text).cuisine) return 'I can change the dish or how many you get, but not how it is cooked. Which dish would you like instead?';
 
   const f = parseRequest(text);
   const swap = /\b(swap|instead|replace|change)\b/.test(t) && last;
   const stated = statedConstraints([text]);
+  if (swap && !hasDetail(text)) return 'Which dish would you like instead? You can also give me a cuisine or a budget.';
   const wantsMeal = wantsAMeal(text);
   const named = text.match(/from ([A-Z][\w' ]+? \d{1,3})\b/)?.[1];
   if (!hasDetail(text) && !swap) {

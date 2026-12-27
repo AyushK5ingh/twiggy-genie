@@ -243,14 +243,23 @@ export async function addToCart(ctx: Ctx, input: AddInput) {
         on conflict (user_id, dish_id) do update set quantity = excluded.quantity`;
       await tx`update carts set restaurant_id=${r.id} where user_id=${userId}`;
     }
+    if (mode === 'set' || input.replace_cart) await trimPicks(tx, userId);
     const { lines, restaurant } = await readCart(tx, userId);
     return cartView(ctx, lines, restaurant);
   });
 }
 
+/** In a group order, a friend never holds more of a dish than the cart does, so nobody can take back what someone else added. */
+export async function trimPicks(tx: Tx, userId: string) {
+  await tx`update group_picks p set quantity = least(p.quantity, coalesce((select c.quantity from cart_items c where c.user_id=${userId} and c.dish_id=p.dish_id), 0))
+    from group_members m join groups g on g.code = m.code where p.member_id = m.id and g.user_id=${userId} and not g.closed`;
+  await tx`delete from group_picks where quantity <= 0`;
+}
+
 export async function clearCart(ctx: Ctx) {
   const sql = await db();
   await sql`delete from cart_items where user_id=${ctx.user.id}`;
+  await trimPicks(sql, ctx.user.id);
   return cartView(ctx, []);
 }
 

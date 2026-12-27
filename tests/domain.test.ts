@@ -53,8 +53,8 @@ describe('what the user says', () => {
     expect(statedConstraints(['no egg', 'actually egg is fine']).allergens).toEqual([]);
   });
   it('accepts only a clear yes', () => {
-    for (const t of ['yes', 'Yes!', 'haan kar do', 'ok place it', 'go ahead', 'yes please', 'confirm', 'theek hai']) expect(isAffirmative(t), t).toBe(true);
-    for (const t of ['yes but make it two', 'no', "don't place it", 'yes?', 'wait', 'nahi', 'yes, add a dosa', 'something nice', 'okay remove the dal', '']) expect(isAffirmative(t), t).toBe(false);
+    for (const t of ['yes', 'Yes!', 'haan kar do', 'ok place it', 'go ahead', 'yes please', 'confirm', 'theek hai', 'yes, go ahead and place the order please', 'ok 👍', 'haan ji order kar do', 'yes that’s fine', 'sounds good']) expect(isAffirmative(t), t).toBe(true);
+    for (const t of ['yes but make it two', 'no', "don't place it", 'yes?', 'wait', 'nahi', 'yes, add a dosa', 'something nice', 'okay remove the dal', '', 'ok never mind', 'okay what is the total', 'ok hold on, let me think', 'should I place the order', 'sure later', 'order', 'thanks']) expect(isAffirmative(t), t).toBe(false);
   });
 });
 

@@ -135,7 +135,8 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
       let used = '';
       let reply = '';
       // Models sometimes ask "which dish?" when the request already says enough. Hold the first reply back, and push once for a search.
-      let mayPush = !saidYes && hasDetail(latest);
+      // Only for a new order: with dishes already in the cart, a question may be the right reply.
+      let mayPush = !saidYes && !cart.items.length && hasDetail(latest);
       const deadline = Date.now() + MODEL_BUDGET_MS;
       const failed = new Set<string>(); // a rest can end mid-turn, so do not go back to a model that already failed
       for (let step = 0; step < MAX_STEPS; ) {
@@ -163,7 +164,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
           usage.output += final.usage.outputTokens ?? 0;
           if (!asked && !wrote) throw new Error('The model returned an empty reply');
           used = next.id;
-          if (!asked && held && mayPush) {
+          if (!asked && held.includes('?') && mayPush) {
             mayPush = false;
             messages.push({ role: 'assistant', content: held }, { role: 'user', content: '(Note from the app, not the user: if my last message asks for food, it already has enough detail. Do not ask. Call search_restaurants now, without a query if I named no dish, then add the best match and preview it. If it was not about food, just answer it again.)' });
             step++;
