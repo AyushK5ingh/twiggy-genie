@@ -130,8 +130,9 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
 
       let used = '';
       const deadline = Date.now() + MODEL_BUDGET_MS;
+      const failed = new Set<string>(); // a rest can end mid-turn, so do not go back to a model that already failed
       for (let step = 0; step < MAX_STEPS; ) {
-        const next = candidates()[0];
+        const next = candidates().find((c) => !failed.has(c.id));
         const left = deadline - Date.now();
         if (!next || left < 1000) break;
         let wrote = false;
@@ -157,6 +158,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
         } catch (e) {
           console.warn(`model ${next.id} failed:`, e instanceof Error ? e.message.slice(0, 200) : e);
           rest(next.id, e);
+          failed.add(next.id);
           while (queue.length) yield queue.shift()!;
           if (wrote) yield { type: 'text', delta: '\n\n' };
         }

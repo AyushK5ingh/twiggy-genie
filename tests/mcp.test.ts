@@ -227,6 +227,26 @@ describe('Genie without a model', () => {
     expect((await say(t, chat)).text).not.toMatch(/Shall I place it/);
   });
 
+  it('shows the order again when the cart changed after the preview', async () => {
+    const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Bengaluru' });
+    const chat = [msg('user', 'masala dosa')];
+    chat.push(msg('assistant', (await say(t, chat)).text), msg('user', 'yes'));
+    const [{ dish_id }] = (await call('view_cart')).items;
+    await call('add_to_cart', { dish_id, quantity: 2, mode: 'set' });
+    const second = await say(t, chat);
+    expect(second.text).toMatch(/check it again[\s\S]*2 × [\s\S]*Shall I place it/);
+    chat.push(msg('assistant', second.text), msg('user', 'yes'));
+    expect((await say(t, chat)).text).toMatch(/is placed/);
+  });
+
+  it('takes out a dish that no longer fits after a profile change', async () => {
+    const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Bengaluru' });
+    await say(t, [msg('user', 'masala dosa')]);
+    expect((await putMe(json('/api/me', { diet: 'jain' }, t, 'PUT'), {})).status).toBe(200);
+    expect((await say(t, [msg('user', 'idli')])).text).toMatch(/took a dish out/);
+    expect((await call('view_cart')).items.every((i: Json) => !/dosa/i.test(i.name))).toBe(true);
+  });
+
   it('asks twice for a big order', async () => {
     const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Mumbai', budget: 400 });
     const chat = [msg('user', 'order 10 paneer biryanis for the office')];

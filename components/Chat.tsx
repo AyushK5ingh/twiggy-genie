@@ -156,7 +156,7 @@ export function Chat({ user, onChange, live, onOrder, onNew }: { user: Profile; 
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
         {mounted && voice.supported && <button type="button" className={voice.listening ? 'round on' : 'round'} onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop listening' : 'Speak your order'}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
-        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={voice.listening ? 'Listening…' : 'Paneer biryani under ₹300'} aria-label="Message Genie" maxLength={1000} enterKeyHint="send" />
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={voice.listening ? 'Listening…' : 'Masala dosa under ₹300'} aria-label="Message Genie" maxLength={1000} enterKeyHint="send" />
         {busy ? <button type="button" className="send" onClick={() => stop()}>Stop</button> : <button className="send" disabled={!input.trim()}>Send</button>}
       </form>
       <div className="foot">

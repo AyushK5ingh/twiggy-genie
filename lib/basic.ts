@@ -39,6 +39,21 @@ export function previewText(p: any) {
   return `Here's your order from **${p.restaurant.name}**:\n\n${lines}\n\n**Total ${rupees(p.total)}**, about ${p.eta_minutes} minutes to ${p.deliver_to}.${warn ? `\n\n${warn}` : ''}\n\nShall I place it? Reply **yes** to confirm.`;
 }
 
+/** Previews the cart as it is now. A dish that no longer fits the profile is taken out first. */
+async function preview(call: Call): Promise<string> {
+  let notes = '';
+  for (;;) {
+    const p = await call('preview_order', {});
+    if (!p.error) return notes + previewText(p);
+    if (p.error.code !== 'CART_UNSAFE' || !p.error.dish_id) return notes + p.error.message;
+    const cart = await call('add_to_cart', { dish_id: p.error.dish_id, quantity: 0, mode: 'set' });
+    if (cart.error) return p.error.message;
+    notes += 'I took a dish out of your cart because it no longer fits your diet or allergies.\n\n';
+  }
+}
+
+const STALE = ['CART_CHANGED', 'CART_UNSAFE', 'CONFIRMATION_EXPIRED', 'CONFIRMATION_REPLACED'];
+
 export async function basicReply(history: History, call: Call): Promise<string> {
   const text = history.at(-1)!.text.trim();
   const lastReply = history.slice(0, -1).findLast((m) => m.role === 'assistant')?.text ?? '';
@@ -48,9 +63,10 @@ export async function basicReply(history: History, call: Call): Promise<string> 
 
   if (isAffirmative(text) && last) {
     const state = await call('__pending_confirmation', {});
-    if (!state.confirmation_id) return previewText(await call('preview_order', {}));
+    if (!state.confirmation_id) return preview(call);
     const order = await call('place_order', { confirmation_id: state.confirmation_id, acknowledge_over_limit: state.asked_again || undefined });
     if (order.error?.code === 'SECOND_CONFIRMATION_REQUIRED') return `Just checking again: ${order.error.reasons.join(' ')} Do you still want to order? Reply **yes** to go ahead.`;
+    if (STALE.includes(order.error?.code)) return `Your cart or profile changed since I showed you the order, so please check it again.\n\n${await preview(call)}`;
     if (order.error) return `I couldn't place it. ${order.error.message}`;
     return `Order **${order.order_id}** is placed with ${order.restaurant.name}. It should arrive in about ${order.eta_minutes} minutes.`;
   }
@@ -62,7 +78,7 @@ export async function basicReply(history: History, call: Call): Promise<string> 
     const dish = again.restaurants?.[0]?.matching_dishes.find((d: any) => d.name === offer[1]);
     if (dish) {
       const added = await call('add_to_cart', { dish_id: dish.dish_id, quantity: parseRequest(asked).quantity });
-      return added.error ? added.error.message : previewText(await call('preview_order', {}));
+      return added.error ? added.error.message : await preview(call);
     }
   }
   if (/\b(track|where is|where's|status|kahan)\b/.test(t)) {
@@ -80,7 +96,7 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   if (qty) {
     if (!last) return 'Make what two? Your cart is empty. Which dish would you like?';
     const added = await call('add_to_cart', { dish_id: last.dish_id, quantity: NUMBER[qty] ?? (Number(qty) || 1), mode: 'set' });
-    return added.error ? added.error.message : previewText(await call('preview_order', {}));
+    return added.error ? added.error.message : await preview(call);
   }
 
   const f = parseRequest(text);
@@ -89,6 +105,7 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   const wantsMeal = /\b(lunch|dinner|breakfast|meal|food|khana)\b/.test(t) && (f.max_price || stated.diet || stated.allergens?.length || /\bjain\b/.test(t));
   const named = text.match(/from ([A-Z][\w' ]+? \d{1,3})\b/)?.[1];
   if (!f.query && !f.cuisine && !f.min_spice && !f.max_spice && !wantsMeal && !named && !swap) {
+    if (last && /\bcheck ?out\b/.test(t)) return preview(call);
     return lastReply.includes('?') && last ? 'Reply **yes** to place the order, or tell me what to change.' : 'What are you in the mood for? You can name a dish, a cuisine, or a budget, such as "paneer biryani under ₹300".';
   }
 
@@ -114,5 +131,5 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   const added = await call('add_to_cart', { dish_id: pick.dish_id, quantity, mode: 'set', replace_cart: true });
   if (added.error) return added.error.message;
   const skipped = why.allergen ? `I left out ${why.allergen} dish${why.allergen > 1 ? 'es' : ''} because of your allergies.\n\n` : '';
-  return skipped + previewText(await call('preview_order', {}));
+  return skipped + await preview(call);
 }

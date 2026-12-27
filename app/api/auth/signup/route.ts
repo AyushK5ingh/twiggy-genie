@@ -6,7 +6,7 @@ import { body, clientIp, route } from '@/lib/http';
 const Input = z.object({ email: z.email().transform((e) => e.toLowerCase()), password: z.string().min(8, 'Use at least 8 characters').max(200) });
 
 export const POST = route(async (req) => {
-  await rateLimit(`signup:${clientIp(req)}`, 20, 3600);
+  await rateLimit(`signup:${clientIp(req)}`, 200, 3600);
   const data = await body(req);
   const { email, password } = Input.parse(data);
   const user = await createUser(data, { email, password });
