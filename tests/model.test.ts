@@ -8,6 +8,7 @@ type Json = any;
 /** A stand-in for a free provider: it "thinks" out loud, refuses replayed reasoning as Groq does, and can run out of quota. */
 let requests: Json[] = [];
 let quota = Infinity;
+let forgetful = false;
 let server: http.Server;
 
 const reply = (messages: Json[]) => {
@@ -16,7 +17,7 @@ const reply = (messages: Json[]) => {
   const out = JSON.parse(last.content);
   if (out.restaurants) return { call: ['add_to_cart', { dish_id: out.restaurants[0].matching_dishes[0].dish_id, quantity: 2 }] };
   if (out.items && !out.confirmation_id) return { call: ['preview_order', {}] };
-  return { text: `Total ₹${out.total}. Reply yes to confirm.` };
+  return { text: forgetful ? 'Sure! What would you like to order?' : `Total ₹${out.total}. Reply yes to confirm.` };
 };
 
 beforeAll(async () => {
@@ -60,11 +61,20 @@ describe('Genie with a model', () => {
     const r = await ask('two dosas please');
     expect(r.model).toBe('custom/mock');
     expect(r.cart.items).toHaveLength(1);
+    expect(r.out.match(/Total/g)).toHaveLength(1);
     expect(requests).toHaveLength(4);
     for (const t of requests[0].tools) {
       expect(t.function.parameters).not.toHaveProperty('$schema');
       expect(Object.keys(t.function.parameters.properties).length).toBeGreaterThan(0);
     }
+  });
+
+  it('shows the order even when the model forgets to', async () => {
+    forgetful = true;
+    const r = await ask('two dosas please');
+    forgetful = false;
+    expect(r.model).toBe('custom/mock');
+    expect(r.out).toMatch(new RegExp(`Total ₹${r.cart.total.toLocaleString('en-IN')}[\\s\\S]*Shall I place it`));
   });
 
   it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {
