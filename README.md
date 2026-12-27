@@ -101,24 +101,23 @@ These requests were used while building the rules in basic mode, so read this as
 
 ### With an AI model
 
-31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 with free Gemini and Groq keys.
+31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 at 11:34 PM with free Gemini and Groq keys. Every reply is saved in `evals/model.json`.
 
 | Metric | Result |
 |---|---|
-| Tasks passed | 28 of 31 (90%) |
+| Tasks passed | 30 of 31 (97%) |
 | Constraint violations | 0 |
-| Tool calls per task | 3.5 |
-| Time per reply | 0.61 s median, 10.90 s 95th percentile |
-| Tokens per task | 5,438 |
+| Tool calls per task | 3.9 |
+| Time per reply | 3.61 s median, 30.94 s 95th percentile |
+| Tokens per task | 12,430 |
 | Cost | ₹0 (free tiers) |
 | Answered by | Gemini Flash-Lite by Google; GPT-OSS 120B and 20B, open models by OpenAI, running on Groq; basic mode, no AI |
 
-The free limits ran out during the run, so the score mixes two things:
+- **AI models handled 23 tasks alone and passed all 23.** Basic mode handled 6 alone, when the free limits ran out, and passed them. Two tasks used both: one passed and one failed.
+- **The failure was #15, "chicken biryani for two" in Delhi.** The data has no biryani there. The model added Butter Chicken instead of saying so and asking first, then the free limit ran out and the order was shown without that explanation. It is not fixed yet.
+- **The slowest replies** come from waiting on a free model that has reached its limit before the next one takes over.
 
-- **An AI model answered 16 tasks and passed 13.** All three failures (#7, #9 and #23) were the same mistake: a Groq model asked which dish or cuisine the user wanted, when "jain food, gluten free" was enough to search.
-- **Basic mode answered the other 15 and passed all of them.** This is also why the median time is so low.
-
-After this run two things changed. The instructions now give those requests as examples. If a model still asks when the request has enough to search for, code tells it once to search first. The table is from before those changes. You can run it again on the `/evals` page.
+An earlier run the same evening passed 28 of 31. Its three failures were a model asking a question it did not need to ask, and [ARCHITECTURE.md](ARCHITECTURE.md) describes the change that followed. After the run above, only a clear yes counts as a yes, and basic mode answers questions without changing the cart. You can run it again on the `/evals` page.
 
 ## Run it locally
 
