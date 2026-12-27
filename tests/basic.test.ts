@@ -31,6 +31,16 @@ describe('basic mode', () => {
     await c.say('yes');
     expect(await c.order()).toBe('PLACED');
   });
+  it('takes an unsafe dish out as soon as an allergy is mentioned', async () => {
+    const c = await chat();
+    await c.say('kadai paneer');
+    expect(await c.cart()).toMatch(/paneer/);
+    expect(await c.say("I'm lactose intolerant")).toMatch(/no dairy.*I took \*\*.*Paneer.*out of your cart/s);
+    expect(await c.cart()).toBe('');
+    await c.say('yes');
+    expect(await c.order()).toBeNull();
+    expect(await c.say("I'm not vegan, get me a masala dosa")).toMatch(/Masala Dosa/);
+  });
   it('cancels only when asked to', async () => {
     const c = await chat();
     await c.say('masala dosa'); await c.say('yes');

@@ -246,7 +246,7 @@ describe('Genie without a model', () => {
     const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Bengaluru' });
     await say(t, [msg('user', 'masala dosa')]);
     expect((await putMe(json('/api/me', { diet: 'jain' }, t, 'PUT'), {})).status).toBe(200);
-    expect((await say(t, [msg('user', 'idli')])).text).toMatch(/took a dish out/);
+    expect((await say(t, [msg('user', 'idli')])).text).toMatch(/took \*\*Masala Dosa/);
     expect((await call('view_cart')).items.every((i: Json) => !/dosa/i.test(i.name))).toBe(true);
   });
 

@@ -2,7 +2,7 @@
  * Basic mode: a small rule-based agent for when no free model is available.
  * It uses the same MCP tools and the same server-side rules as the LLM agent.
  */
-import { isAffirmative, statedConstraints } from './domain';
+import { isAffirmative, statedConstraints, withoutLimits } from './domain';
 
 type Call = (name: string, args: Record<string, unknown>) => Promise<any>;
 export type History = { role: 'user' | 'assistant'; text: string }[];
@@ -15,7 +15,7 @@ const CUISINES: [RegExp, string][] = [
 ];
 
 /** "dosa, no peanuts" asks for a dosa, not for peanuts. */
-const dropAvoided = (t: string) => t.replace(/\b(?:no|without|allergic to|avoid)\s+(?:any\s+)?[a-z]+/g, ' ').replace(/\b[a-z]+[- ]free\b/g, ' ').replace(/\b[a-z]+ (?:nahi|nahin|mat)\b/g, ' ');
+const dropAvoided = (t: string) => withoutLimits(t).replace(/\b(?:no|without|avoid)\s+(?:any\s+)?[a-z]+/g, ' ').replace(/\b[a-z]+[- ]free\b/g, ' ').replace(/\b[a-z]+ (?:nahi|nahin|mat)\b/g, ' ');
 
 const isDishWord = (w: string) => DISHES.includes(w) || DISHES.includes(w.replace(/s$/, ''));
 
@@ -61,9 +61,11 @@ async function preview(call: Call): Promise<string> {
     const p = await call('preview_order', {});
     if (!p.error) return notes + previewText(p);
     if (p.error.code !== 'CART_UNSAFE' || !p.error.dish_id) return notes + p.error.message;
+    const name = (await call('view_cart', {})).items?.find((l: any) => l.dish_id === p.error.dish_id)?.name ?? 'a dish';
     const cart = await call('add_to_cart', { dish_id: p.error.dish_id, quantity: 0, mode: 'set' });
     if (cart.error) return p.error.message;
-    notes += 'I took a dish out of your cart because it no longer fits your diet or allergies.\n\n';
+    notes += `I took **${name}** out of your cart because it doesn’t fit your diet or allergies.\n\n`;
+    if (!cart.items?.length) return `${notes}Your cart is empty now. What would you like instead?`;
   }
 }
 
@@ -157,6 +159,9 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   const swap = /\b(swap|instead|replace|change)\b/.test(t) && last;
   const stated = statedConstraints([text]);
   if (swap && !hasDetail(text)) return 'Which dish would you like instead? You can also give me a cuisine or a budget.';
+  const limits = [...(stated.allergens ?? []).map((a) => `no ${a.replace('_', ' ')}`), ...(stated.diet ? [`${stated.diet} food only`] : [])].join(', ');
+  // A new allergy or diet can make the cart unsafe, so check it now and not after the yes.
+  if (limits && !hasDetail(text) && !swap) return `Noted: ${limits}.\n\n${last ? await preview(call) : 'What are you in the mood for?'}`;
   const wantsMeal = wantsAMeal(text);
   const named = text.match(/from ([A-Z][\w' ]+? \d{1,3})\b/)?.[1];
   if (!hasDetail(text) && !swap) {
