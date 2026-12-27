@@ -1,0 +1,24 @@
+name: Import code
+on:
+  push:
+    branches: [main]
+    paths: ['*.bundle*', '.github/workflows/import.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          f=$(ls | grep -m1 '\.bundle' || true)
+          [ -n "$f" ] || exit 0
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git fetch "./$f" main:refs/heads/imported
+          git rm -q -- "$f"
+          git commit -qm "Remove uploaded bundle"
+          git merge -q --allow-unrelated-histories -X theirs -m "Import project" imported
+          git push origin HEAD:main
