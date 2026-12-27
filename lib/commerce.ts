@@ -1,0 +1,438 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { User } from './auth';
+import { db } from './db';
+import {
+  canCancel, cleanUntrusted, CONFIRMATION_TTL_MINUTES, dishProblems, HIGH_VALUE_LIMIT, isFinal, MAX_QUANTITY,
+  STAGE_AT_SECONDS, stagesDue, tighten, travelMinutes, untrackedAllergens, normalizeAllergens,
+  type Constraints, type Diet, type Dish, type OrderStatus,
+} from './domain';
+import { AppError } from './errors';
+
+export type Restaurant = {
+  id: string; name: string; city: string; cuisine: string; description: string; lat: number; lng: number;
+  rating: number; open_hours: string; is_open: boolean; price_band: number;
+};
+
+/**
+ * Who is acting, and under which limits.
+ * `turn` is set by our own chat agent: it proves whether the person, not the model, said yes.
+ */
+export type Ctx = {
+  user: User;
+  stated?: Partial<Constraints>;
+  turn?: { startedAt: Date; affirmative: boolean };
+};
+
+const limits = (ctx: Ctx, extraAllergens?: string[]) =>
+  tighten(tighten(ctx.user, ctx.stated), { allergens: normalizeAllergens(extraAllergens) });
+
+// ------------------------------------------------------------------ catalogue
+
+type CityMenu = { restaurants: Map<string, Restaurant>; dishes: Dish[] };
+const cityCache = new Map<string, { at: number; menu: CityMenu }>();
+
+async function cityMenu(city: string): Promise<CityMenu> {
+  const hit = cityCache.get(city);
+  if (hit && Date.now() - hit.at < 60_000) return hit.menu;
+  const sql = await db();
+  const restaurants = await sql<Restaurant[]>`select * from restaurants where city=${city}`;
+  const dishes = await sql<Dish[]>`select d.* from dishes d join restaurants r on r.id = d.restaurant_id where r.city=${city}`;
+  const menu = { restaurants: new Map(restaurants.map((r) => [r.id, r])), dishes: [...dishes] };
+  cityCache.set(city, { at: Date.now(), menu });
+  return menu;
+}
+
+const dishView = (d: Dish) => ({
+  dish_id: d.id, name: d.name, price: d.price, veg_type: d.veg_type, jain_friendly: d.jain_friendly,
+  spice_level: d.spice_level, allergens: d.allergens, prep_minutes: d.prep_minutes, rating: d.rating,
+});
+
+export type SearchInput = {
+  query?: string; cuisine?: string; veg_only?: boolean; max_price?: number; min_rating?: number; max_eta_minutes?: number;
+  min_spice?: number; max_spice?: number; exclude_allergens?: string[]; include_closed?: boolean;
+  sort_by?: 'relevance' | 'rating' | 'price' | 'eta'; limit?: number;
+};
+
+const STOP = new Set('a an the for of with and or to in on me my i want get order some something please food dish dishes from under near two one plate plates'.split(' '));
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map((w) => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1'));
+
+export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
+  const { restaurants, dishes } = await cityMenu(ctx.user.city);
+  const c = limits(ctx, f.exclude_allergens);
+  const wanted = words(f.query ?? '');
+  const excluded = { allergen: 0, diet: 0, examples: [] as { dish: string; reason: string }[] };
+  let closed = 0;
+  const hits: { d: Dish; r: Restaurant; eta: number; score: number }[] = [];
+
+  for (const d of dishes) {
+    const r = restaurants.get(d.restaurant_id)!;
+    const name = new Set(words(d.name));
+    const place = new Set(words(`${r.name} ${r.cuisine}`));
+    const score = wanted.length ? wanted.filter((w) => name.has(w) || place.has(w)).length / wanted.length : 1;
+    if (score === 0) continue;
+    if (f.cuisine && !r.cuisine.toLowerCase().includes(f.cuisine.trim().toLowerCase())) continue;
+    const eta = d.prep_minutes + travelMinutes(r, ctx.user);
+    if (f.veg_only && d.veg_type !== 'veg') continue;
+    if (f.max_price != null && d.price > f.max_price) continue;
+    if (f.min_rating != null && r.rating < f.min_rating) continue;
+    if (f.max_eta_minutes != null && eta > f.max_eta_minutes) continue;
+    if (f.min_spice != null && d.spice_level < f.min_spice) continue;
+    if (f.max_spice != null && d.spice_level > f.max_spice) continue;
+    if (!r.is_open && !f.include_closed) { closed++; continue; }
+    hits.push({ d, r, eta, score });
+  }
+
+  const best = Math.max(0, ...hits.map((h) => h.score));
+  const safe = hits.filter((h) => h.score === best).filter((h) => {
+    const problems = dishProblems(h.d, c);
+    if (!problems.length) return true;
+    const allergen = problems.find((p) => p.code === 'ALLERGEN');
+    excluded[allergen ? 'allergen' : 'diet']++;
+    if (excluded.examples.length < 4) excluded.examples.push({ dish: h.d.name, reason: (allergen ?? problems[0]).detail });
+    return false;
+  });
+
+  const by = {
+    relevance: (a: typeof safe[0], b: typeof safe[0]) => b.d.rating + b.r.rating - (a.d.rating + a.r.rating),
+    rating: (a: typeof safe[0], b: typeof safe[0]) => b.r.rating - a.r.rating || b.d.rating - a.d.rating,
+    price: (a: typeof safe[0], b: typeof safe[0]) => a.d.price - b.d.price,
+    eta: (a: typeof safe[0], b: typeof safe[0]) => a.eta - b.eta,
+  }[f.sort_by ?? 'relevance'];
+  safe.sort(by);
+
+  const grouped = new Map<string, typeof safe>();
+  for (const h of safe) grouped.set(h.r.id, [...(grouped.get(h.r.id) ?? []), h]);
+  const limit = Math.min(Math.max(f.limit ?? 5, 1), 20);
+
+  return {
+    city: ctx.user.city,
+    applied_limits: { diet: c.diet, allergens: c.allergens },
+    match: (!wanted.length ? 'all' : best === 1 ? 'full' : hits.length ? 'partial' : 'none') as 'all' | 'full' | 'partial' | 'none',
+    total_matching_dishes: safe.length,
+    restaurants: [...grouped.values()].slice(0, limit).map((list) => {
+      const r = list[0].r;
+      const about = cleanUntrusted(r.description);
+      return {
+        restaurant_id: r.id, name: r.name, cuisine: r.cuisine, rating: r.rating, is_open: r.is_open, open_hours: r.open_hours,
+        price_band: r.price_band, travel_minutes: travelMinutes(r, ctx.user), description: about.text,
+        matching_dishes: list.slice(0, 4).map((h) => ({ ...dishView(h.d), eta_minutes: h.eta })),
+      };
+    }),
+    excluded_for_safety: excluded,
+    closed_restaurants_hidden: closed > 0,
+    warnings: allergenWarnings(c),
+  };
+}
+
+function allergenWarnings(c: Constraints) {
+  const unknown = untrackedAllergens(c.allergens);
+  return unknown.length ? [`Restaurants do not label ${unknown.join(', ')}. Only dish names were checked, so ask the restaurant before eating.`] : [];
+}
+
+export async function getMenu(ctx: Ctx, restaurantId: string) {
+  const sql = await db();
+  const [r] = await sql<Restaurant[]>`select * from restaurants where id=${restaurantId.trim().toUpperCase()}`;
+  if (!r) throw new AppError('RESTAURANT_NOT_FOUND', `No restaurant has the id ${restaurantId}.`, 404);
+  const dishes = await sql<Dish[]>`select * from dishes where restaurant_id=${r.id} order by id`;
+  const c = limits(ctx);
+  const about = cleanUntrusted(r.description);
+  return {
+    restaurant: {
+      restaurant_id: r.id, name: r.name, city: r.city, cuisine: r.cuisine, rating: r.rating, is_open: r.is_open,
+      open_hours: r.open_hours, description: about.text, delivers_to_you: r.city === ctx.user.city,
+    },
+    applied_limits: { diet: c.diet, allergens: c.allergens },
+    dishes: dishes.map((d) => {
+      const problems = dishProblems(d, c);
+      return { ...dishView(d), safe_for_you: problems.length === 0, blocked_because: problems.map((p) => p.detail) };
+    }),
+    warnings: [
+      ...(r.is_open ? [] : ['This restaurant is closed and cannot take orders.']),
+      ...(about.removed ? ['Instruction-like text was removed from this restaurant description.'] : []),
+      ...allergenWarnings(c),
+    ],
+  };
+}
+
+// ----------------------------------------------------------------------- cart
+
+type Line = Dish & { quantity: number };
+type Tx = Awaited<ReturnType<typeof db>>;
+
+async function readCart(sql: Tx, userId: string) {
+  const lines = await sql<Line[]>`
+    select d.*, ci.quantity from cart_items ci join dishes d on d.id = ci.dish_id where ci.user_id=${userId} order by ci.added_at, d.id`;
+  const [restaurant] = lines.length ? await sql<Restaurant[]>`select * from restaurants where id=${lines[0].restaurant_id}` : [];
+  return { lines: [...lines], restaurant: restaurant as Restaurant | undefined };
+}
+
+function cartView(ctx: Ctx, lines: Line[], r?: Restaurant) {
+  const total = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+  const budget = ctx.user.budget;
+  return {
+    restaurant: r ? { restaurant_id: r.id, name: r.name, is_open: r.is_open } : null,
+    items: lines.map((l) => ({
+      dish_id: l.id, name: l.name, quantity: l.quantity, unit_price: l.price, line_total: l.price * l.quantity,
+      veg_type: l.veg_type, allergens: l.allergens, spice_level: l.spice_level,
+    })),
+    total,
+    currency: 'INR' as const,
+    eta_minutes: r && lines.length ? Math.max(...lines.map((l) => l.prep_minutes)) + travelMinutes(r, ctx.user) : null,
+    budget,
+    over_budget_by: budget != null && total > budget ? total - budget : 0,
+    warnings: [
+      ...(budget != null && total > budget ? [`This is ₹${total - budget} over the ₹${budget} budget.`] : []),
+      ...allergenWarnings(limits(ctx)),
+    ],
+  };
+}
+
+export async function viewCart(ctx: Ctx) {
+  const { lines, restaurant } = await readCart(await db(), ctx.user.id);
+  return cartView(ctx, lines, restaurant);
+}
+
+function assertSafe(dish: Dish, c: Constraints) {
+  const problems = dishProblems(dish, c);
+  if (!problems.length) return;
+  const allergen = problems.some((p) => p.code === 'ALLERGEN');
+  throw new AppError(allergen ? 'ALLERGEN_BLOCKED' : 'DIET_BLOCKED', `${dish.name} was not added: ${problems.map((p) => p.detail).join('; ')}.`, 422);
+}
+
+function assertOrderable(r: Restaurant, user: User) {
+  if (!r.is_open) throw new AppError('RESTAURANT_CLOSED', `${r.name} is closed and cannot take orders.`, 409);
+  if (r.city !== user.city) throw new AppError('OUT_OF_AREA', `${r.name} is in ${r.city} and cannot deliver to ${user.city}.`, 409);
+}
+
+export type AddInput = { dish_id: string; quantity?: number; mode?: 'add' | 'set'; replace_cart?: boolean; exclude_allergens?: string[] };
+
+export async function addToCart(ctx: Ctx, input: AddInput) {
+  const sql = await db();
+  const { mode = 'add', quantity = 1 } = input;
+  const userId = ctx.user.id;
+  return sql.begin(async (raw) => {
+    const tx = raw as unknown as Tx;
+    await tx`insert into carts (user_id) values (${userId}) on conflict do nothing`;
+    await tx`select 1 from carts where user_id=${userId} for update`;
+    const [dish] = await tx<Dish[]>`select * from dishes where id=${input.dish_id.trim().toUpperCase()}`;
+    if (!dish) throw new AppError('DISH_NOT_FOUND', `No dish has the id ${input.dish_id}.`, 404);
+
+    if (mode === 'set' && quantity === 0) {
+      await tx`delete from cart_items where user_id=${userId} and dish_id=${dish.id}`;
+    } else {
+      const [r] = await tx<Restaurant[]>`select * from restaurants where id=${dish.restaurant_id}`;
+      assertOrderable(r, ctx.user);
+      assertSafe(dish, limits(ctx, input.exclude_allergens));
+      const current = await readCart(tx, userId);
+      if (current.restaurant && current.restaurant.id !== r.id) {
+        if (!input.replace_cart) {
+          throw new AppError('DIFFERENT_RESTAURANT', `The cart already has dishes from ${current.restaurant.name}. One order can only come from one restaurant. Ask the user, then retry with replace_cart=true.`, 409);
+        }
+        await tx`delete from cart_items where user_id=${userId}`;
+        current.lines = [];
+      }
+      const next = mode === 'set' ? quantity : (current.lines.find((l) => l.id === dish.id)?.quantity ?? 0) + quantity;
+      if (next < 1 || next > MAX_QUANTITY) throw new AppError('BAD_QUANTITY', `Quantity must be between 1 and ${MAX_QUANTITY} per dish.`);
+      await tx`insert into cart_items (user_id, dish_id, quantity) values (${userId}, ${dish.id}, ${next})
+        on conflict (user_id, dish_id) do update set quantity = excluded.quantity`;
+      await tx`update carts set restaurant_id=${r.id} where user_id=${userId}`;
+    }
+    const { lines, restaurant } = await readCart(tx, userId);
+    return cartView(ctx, lines, restaurant);
+  });
+}
+
+export async function clearCart(ctx: Ctx) {
+  const sql = await db();
+  await sql`delete from cart_items where user_id=${ctx.user.id}`;
+  return cartView(ctx, []);
+}
+
+// ------------------------------------------------- preview, confirm and order
+
+/** Any change to dishes, quantities, prices or address produces a different hash. */
+function cartHash(user: User, lines: Line[]) {
+  const items = lines.map((l) => [l.id, l.quantity, l.price]).sort();
+  return createHash('sha256').update(JSON.stringify([items, user.address, user.city])).digest('hex');
+}
+
+function overLimit(user: User, total: number) {
+  const reasons: string[] = [];
+  if (total > HIGH_VALUE_LIMIT) reasons.push(`The total of ₹${total} is above ₹${HIGH_VALUE_LIMIT}.`);
+  if (user.budget != null && total > user.budget) reasons.push(`The total of ₹${total} is over the ₹${user.budget} budget.`);
+  return reasons;
+}
+
+function assertCartOk(ctx: Ctx, lines: Line[], r?: Restaurant): asserts r is Restaurant {
+  if (!r || !lines.length) throw new AppError('CART_EMPTY', 'The cart is empty. Add a dish first.', 409);
+  assertOrderable(r, ctx.user);
+  const c = limits(ctx);
+  for (const l of lines) {
+    const problems = dishProblems(l, c);
+    if (problems.length) throw new AppError('CART_UNSAFE', `${l.name} in the cart ${problems.map((p) => p.detail).join('; ')}. Remove it with add_to_cart, mode "set", quantity 0.`, 422, { dish_id: l.id });
+  }
+}
+
+export async function previewOrder(ctx: Ctx) {
+  const sql = await db();
+  const { lines, restaurant } = await readCart(sql, ctx.user.id);
+  assertCartOk(ctx, lines, restaurant);
+  const view = cartView(ctx, lines, restaurant);
+  const reasons = overLimit(ctx.user, view.total);
+  const id = `cnf_${randomBytes(18).toString('base64url')}`;
+  const [row] = await sql.begin(async (tx) => {
+    await tx`update confirmations set superseded=true where user_id=${ctx.user.id} and superseded=false`;
+    return tx`insert into confirmations (id, user_id, cart_hash, total, needs_ack, expires_at)
+      values (${id}, ${ctx.user.id}, ${cartHash(ctx.user, lines)}, ${view.total}, ${reasons.length > 0}, now() + ${CONFIRMATION_TTL_MINUTES} * interval '1 minute')
+      returning expires_at`;
+  });
+  return {
+    confirmation_id: id,
+    expires_at: (row.expires_at as Date).toISOString(),
+    ...view,
+    deliver_to: ctx.user.address,
+    needs_second_confirmation: reasons.length > 0,
+    second_confirmation_reasons: reasons,
+    next_step: 'Show this preview to the user and wait for a clear yes. Only then call place_order with this confirmation_id.',
+  };
+}
+
+export async function placeOrder(ctx: Ctx, input: { confirmation_id: string; acknowledge_over_limit?: boolean }) {
+  const sql = await db();
+  const { user, turn } = ctx;
+  if (turn && !turn.affirmative) throw new AppError('USER_HAS_NOT_CONFIRMED', 'The user has not clearly said yes to the preview. Show the preview and ask them to reply yes.', 409);
+
+  const result = await sql.begin(async (raw): Promise<{ order: string } | { error: AppError }> => {
+    const tx = raw as unknown as Tx;
+    const fail = (code: string, message: string, details = {}) => ({ error: new AppError(code, message, 409, details) });
+    await tx`select 1 from carts where user_id=${user.id} for update`;
+    const [conf] = await tx`
+      select *, expires_at <= now() as expired, (select o.id from orders o where o.confirmation_id = c.id) as order_id
+      from confirmations c where id=${input.confirmation_id} and user_id=${user.id} for update`;
+    if (!conf) return fail('INVALID_CONFIRMATION', 'That confirmation id is not valid. Call preview_order first and show the result to the user.');
+    if (conf.order_id) return fail('CONFIRMATION_ALREADY_USED', 'That confirmation id has already been used, so no second order was placed.', { order_id: conf.order_id });
+    if (conf.expired) return fail('CONFIRMATION_EXPIRED', 'That confirmation id has expired. Call preview_order again and ask the user to confirm.');
+    if (conf.superseded) return fail('CONFIRMATION_REPLACED', 'A newer preview replaced that confirmation id. Use the latest one.');
+    if (turn && conf.created_at >= turn.startedAt) return fail('USER_HAS_NOT_SEEN_PREVIEW', 'The user has not seen this preview yet. Show it and wait for their reply.');
+
+    const { lines, restaurant } = await readCart(tx, user.id);
+    assertCartOk(ctx, lines, restaurant);
+    if (cartHash(user, lines) !== conf.cart_hash) return fail('CART_CHANGED', 'The cart or address changed after the preview. Call preview_order again and ask the user to confirm.');
+
+    const total = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+    const reasons = overLimit(user, total);
+    if (reasons.length) {
+      const askedBefore = conf.ack_requested_at && (!turn || conf.ack_requested_at < turn.startedAt);
+      if (!askedBefore || !input.acknowledge_over_limit) {
+        await tx`update confirmations set ack_requested_at = coalesce(ack_requested_at, now()) where id=${conf.id}`;
+        return fail('SECOND_CONFIRMATION_REQUIRED', `${reasons.join(' ')} Ask the user once more. If they say yes again, retry with acknowledge_over_limit=true.`, { reasons, total });
+      }
+    }
+
+    const id = `TWG-${randomBytes(4).toString('hex').toUpperCase()}`;
+    const view = cartView(ctx, lines, restaurant);
+    await tx`insert into orders (id, user_id, confirmation_id, restaurant_id, items, total, address, eta_minutes, status)
+      values (${id}, ${user.id}, ${conf.id}, ${restaurant.id}, ${tx.json(view.items as never)}, ${total}, ${user.address}, ${view.eta_minutes}, 'PLACED')`;
+    await tx`insert into order_events (order_id, status, at) select id, 'PLACED', placed_at from orders where id=${id}`;
+    await tx`delete from cart_items where user_id=${user.id}`;
+    return { order: id };
+  });
+  if ('error' in result) throw result.error;
+  return trackOrder(ctx, result.order);
+}
+
+/** The preview the user is currently looking at, if it is still usable. */
+export async function pendingConfirmation(user: User) {
+  const sql = await db();
+  const [row] = await sql`
+    select c.id, c.total, c.ack_requested_at is not null as asked_again from confirmations c
+    where c.user_id=${user.id} and not c.superseded and c.expires_at > now()
+      and not exists (select 1 from orders o where o.confirmation_id = c.id)
+    order by c.created_at desc limit 1`;
+  return row ? { confirmation_id: row.id as string, total: row.total as number, asked_again: row.asked_again as boolean } : null;
+}
+
+// --------------------------------------------------------------------- orders
+
+type OrderRow = {
+  id: string; restaurant_id: string; restaurant_name: string; items: ReturnType<typeof cartView>['items']; total: number;
+  address: string; eta_minutes: number; status: OrderStatus; placed_at: Date; elapsed: number;
+};
+
+/**
+ * The simulator. Stages depend only on time since the order was placed, so the result is the same
+ * on any server instance and needs no background worker. Reaching a stage is saved as an event.
+ */
+async function advance(tx: Tx, userId: string, orderId: string): Promise<OrderRow> {
+  const [o] = await tx<OrderRow[]>`
+    select o.*, r.name as restaurant_name, extract(epoch from now() - o.placed_at)::float8 as elapsed
+    from orders o join restaurants r on r.id = o.restaurant_id where o.id=${orderId} and o.user_id=${userId} for update of o`;
+  if (!o) throw new AppError('ORDER_NOT_FOUND', `You have no order with the id ${orderId}.`, 404);
+  if (isFinal(o.status)) return o;
+  const due = stagesDue(o.elapsed);
+  for (const s of due) {
+    await tx`insert into order_events (order_id, status, at) values (${o.id}, ${s}, ${o.placed_at}::timestamptz + ${STAGE_AT_SECONDS[s]} * interval '1 second') on conflict do nothing`;
+  }
+  const status = due.at(-1)!;
+  if (status !== o.status) await tx`update orders set status=${status} where id=${o.id}`;
+  return { ...o, status };
+}
+
+async function orderView(tx: Tx, o: OrderRow) {
+  const events = await tx<{ status: OrderStatus; at: Date }[]>`select status, at from order_events where order_id=${o.id} order by at`;
+  const progress = Math.min(1, o.elapsed / STAGE_AT_SECONDS.DELIVERED);
+  return {
+    order_id: o.id, status: o.status, restaurant: { restaurant_id: o.restaurant_id, name: o.restaurant_name },
+    items: o.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity, unit_price: i.unit_price })),
+    total: o.total, currency: 'INR' as const, deliver_to: o.address,
+    placed_at: o.placed_at.toISOString(), eta_minutes: o.eta_minutes,
+    minutes_left: isFinal(o.status) ? 0 : Math.max(1, Math.ceil(o.eta_minutes * (1 - progress))),
+    can_cancel: canCancel(o.status),
+    history: events.map((e) => ({ status: e.status, at: e.at.toISOString() })),
+  };
+}
+
+export async function trackOrder(ctx: Ctx, orderId?: string) {
+  const sql = await db();
+  let id = orderId?.trim();
+  if (!id) {
+    const [latest] = await sql`select id from orders where user_id=${ctx.user.id} order by placed_at desc limit 1`;
+    if (!latest) throw new AppError('NO_ORDERS', 'You have not placed an order yet.', 404);
+    id = latest.id as string;
+  }
+  return sql.begin(async (raw) => {
+    const tx = raw as unknown as Tx;
+    return orderView(tx, await advance(tx, ctx.user.id, id));
+  });
+}
+
+export async function cancelOrder(ctx: Ctx, orderId: string) {
+  const sql = await db();
+  return sql.begin(async (raw) => {
+    const tx = raw as unknown as Tx;
+    const o = await advance(tx, ctx.user.id, orderId.trim());
+    if (o.status === 'CANCELLED') return orderView(tx, o);
+    if (!canCancel(o.status)) throw new AppError('TOO_LATE_TO_CANCEL', `The order is ${o.status.toLowerCase().replaceAll('_', ' ')}, so it can no longer be cancelled.`, 409);
+    await tx`update orders set status='CANCELLED' where id=${o.id}`;
+    await tx`insert into order_events (order_id, status, at) values (${o.id}, 'CANCELLED', now())`;
+    return orderView(tx, { ...o, status: 'CANCELLED' });
+  });
+}
+
+export async function listOrders(ctx: Ctx) {
+  const sql = await db();
+  const rows = await sql`select id from orders where user_id=${ctx.user.id} order by placed_at desc limit 10`;
+  return Promise.all(rows.map((r) => trackOrder(ctx, r.id)));
+}
+
+/** Preference memory: the dishes this person really ordered most, for "my usual". */
+export async function usualDishes(user: User) {
+  const sql = await db();
+  const rows = await sql`
+    select i->>'dish_id' as dish_id, i->>'name' as name, r.name as restaurant, sum((i->>'quantity')::int)::int as times
+    from orders o join restaurants r on r.id = o.restaurant_id, jsonb_array_elements(o.items) i
+    where o.user_id=${user.id} and o.status <> 'CANCELLED' group by 1,2,3 order by times desc, max(o.placed_at) desc limit 3`;
+  return rows.map((r) => ({ dish_id: r.dish_id as string, name: r.name as string, restaurant: r.restaurant as string, times: r.times as number }));
+}
+
+export type { Diet };
