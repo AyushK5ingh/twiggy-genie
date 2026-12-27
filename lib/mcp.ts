@@ -53,6 +53,7 @@ export function createTwiggyServer(ctx: shop.Ctx) {
     description: 'Find open restaurants in the user\'s city with dishes that are safe for them. Unsafe dishes are left out and counted in excluded_for_safety. `query` matches dish names, restaurant names and cuisines only, so use filters for price, spice and speed.',
     inputSchema: {
       query: z.string().max(100).optional().describe('Dish, restaurant or cuisine words, such as "paneer biryani"'),
+      dishes: z.array(z.string().max(60)).max(4).optional().describe('Two to four dishes for one order, such as ["dal makhani", "jeera rice"]. Finds a restaurant that sells them all. Use this in place of query'),
       cuisine: z.string().max(40).optional().describe('One of: South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani, Desserts'),
       veg_only: z.boolean().optional(),
       max_price: z.coerce.number().min(1).optional().describe('Highest price of one dish in rupees'),
@@ -66,11 +67,11 @@ export function createTwiggyServer(ctx: shop.Ctx) {
       limit: z.coerce.number().int().min(1).max(20).optional().describe('Restaurants to return, 5 by default'),
     },
     outputSchema: {
-      city: z.string(), applied_limits: Limits, match: z.enum(['all', 'full', 'partial', 'none']), total_matching_dishes: z.number(),
+      city: z.string(), applied_limits: Limits, match: z.enum(['all', 'full', 'partial', 'none']), total_matching_dishes: z.number(), unavailable_dishes: z.array(z.string()).optional(),
       restaurants: z.array(z.object({
         restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), is_open: z.boolean(), open_hours: z.string(),
         price_band: z.number(), travel_minutes: z.number(), description: z.string(),
-        matching_dishes: z.array(z.object({ ...Dish, eta_minutes: z.number() })),
+        matching_dishes: z.array(z.object({ ...Dish, eta_minutes: z.number() })), missing_dishes: z.array(z.string()).optional(),
       })),
       excluded_for_safety: z.object({ allergen: z.number(), diet: z.number(), examples: z.array(z.object({ dish: z.string(), reason: z.string() })) }),
       closed_restaurants_hidden: z.boolean(), warnings: z.array(z.string()),

@@ -11,12 +11,19 @@ let quota = Infinity;
 let forgetful = false;
 let curious = false;
 let pushy = false;
+let vague = false;
 let server: http.Server;
 
 const reply = (messages: Json[]) => {
   const last = messages.at(-1);
   if (curious && last.role === 'user' && !last.content.includes('Note from the app')) return { text: 'Which cuisine would you like?' };
   if (pushy && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Delhi has no chicken biryani. Would you like Butter Chicken instead?' };
+  if (vague && last.role === 'user' && last.content === 'is it spicy?') return { text: 'Only a little. Shall I place the order?' };
+  if (vague && last.role === 'user' && last.content === 'yes') {
+    const id = JSON.stringify(messages).match(/confirmation_id (CONF-?[\w-]+|[\w-]+)/)![1];
+    return { call: ['place_order', { confirmation_id: id, acknowledge_over_limit: JSON.stringify(messages).includes('second confirmation was already asked') }] };
+  }
+  if (vague && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Are you sure you want this?' };
   if (last.role !== 'tool') return { call: ['search_restaurants', { query: pushy ? 'butter chicken' : 'dosa' }] };
   const out = JSON.parse(last.content);
   if (out.restaurants) return { call: ['add_to_cart', { dish_id: out.restaurants[0].matching_dishes[0].dish_id, quantity: 2 }] };
@@ -106,6 +113,37 @@ describe('Genie with a model', () => {
     expect(swapped.cart.items).toHaveLength(0);
     expect(swapped.out).toBe('Delhi has no chicken biryani. Would you like Butter Chicken instead?');
     expect(agreed.cart.items[0].name).toMatch(/Butter Chicken/);
+  });
+
+  it('counts a yes even when the model asks in its own words, and still asks twice above the budget', async () => {
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { trackOrder } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru', budget: 50 } as never, { kind: 'eval' });
+    const history: Json[] = [];
+    const say = async (text: string) => {
+      history.push({ role: 'user', text });
+      let out = '';
+      for await (const e of runGenie(user, history)) if (e.type === 'text') out += e.delta;
+      history.push({ role: 'assistant', text: out });
+      return out;
+    };
+    const order = async () => ((await trackOrder({ user } as never).catch(() => null)) as Json)?.status ?? null;
+    vague = true; quota = Infinity;
+    try {
+      await say('two dosas please');
+      expect(await say('is it spicy?')).toMatch(/Shall I place the order\?\s+Your order comes to \*\*₹\d/);
+      expect(await say('yes')).toMatch(/Are you sure you want this\?\s+Your order comes to \*\*₹\d/);
+      expect(await order()).toBeNull();
+      await say('yes');
+      expect(await order()).toBe('PLACED');
+    } finally { vague = false; }
+  });
+
+  it('does not take a yes to another question as a yes to the order', async () => {
+    const { asksSomethingElse } = await import('../lib/genie');
+    for (const t of ['Sure! Would you like a gulab jamun with that?', 'This place also sells idli. Shall I add one?', 'Total ₹341. Do you want anything else?', 'Would you like Butter Chicken instead?']) expect(asksSomethingElse(t), t).toBe(true);
+    for (const t of ['Total ₹341. Shall I place it? Reply yes to confirm.', 'Do you still want to order?', 'Your order of ₹341 is still waiting. Reply yes to place it, or tell me what to change.', 'Total ₹341. Does this look right?']) expect(asksSomethingElse(t), t).toBe(false);
   });
 
   it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {

@@ -60,11 +60,122 @@ describe('basic mode', () => {
   it('removes, zeroes and refuses to guess', async () => {
     const c = await chat();
     await c.say('masala dosa for two');
-    expect(await c.say('remove the biryani')).toMatch(/isn’t in your cart/);
+    expect(await c.say('remove the biryani')).toMatch(/no biryani in your cart/);
     expect(await c.say('make it spicy')).toMatch(/not how it is cooked/);
     expect(await c.say('swap it for lobster')).toMatch(/Which dish/);
     expect(await c.cart()).toMatch(/^2 .*dosa/);
     expect(await c.say('remove the dosa')).toMatch(/empty now/);
     expect(await c.cart()).toBe('');
+  });
+  it('gives a different dish for "something else", and never the same one again', async () => {
+    const c = await chat();
+    await c.say('dal makhani');
+    const first = await c.cart();
+    expect(await c.say('No, show me something else')).toMatch(/I swapped \*\*Dal Makhani.*Shall I place it/s);
+    const second = await c.cart();
+    expect(second).not.toBe(first);
+    await c.say('something cheaper');
+    expect(await c.cart()).not.toMatch(/dal makhani/);
+    expect(await c.order()).toBeNull();
+  });
+  it('changes how many, by dish or by people', async () => {
+    const c = await chat();
+    await c.say('dal makhani');
+    await c.say('make the dal makhani 3');
+    expect(await c.cart()).toMatch(/^3 dal makhani/);
+    await c.say('add one more dal makhani');
+    expect(await c.cart()).toMatch(/^4 dal makhani/);
+    await c.say('actually we are two people now');
+    expect(await c.cart()).toMatch(/^2 dal makhani/);
+    expect(await c.say('make the biryani 5')).toMatch(/no biryani in your cart/);
+    expect(await c.say('50 masala dosa for the office')).toMatch(/up to 20.*\*\*20 masala dosa\*\*/s);
+    expect(await c.cart()).toMatch(/^2 dal makhani/);
+  });
+  it('does not read a budget as a quantity', async () => {
+    const { parseRequest } = await import('../lib/basic');
+    expect(['300 ke andar teekha', 'dosa 200 rupees', 'dal under 300 please', 'dosa from Sweet Corner 85 please', '150 se kam idli'].map((t) => parseRequest(t).quantity)).toEqual([1, 1, 1, 1, 1]);
+    expect(['two dosas', '12 idli', '50 masala dosa', 'dal for four'].map((t) => parseRequest(t).quantity)).toEqual([2, 12, 50, 4]);
+  });
+  it('asks before it replaces a cart from another restaurant', async () => {
+    const c = await chat();
+    await c.say('masala dosa');
+    const before = await c.cart();
+    expect(await c.say('also add a gulab jamun')).toMatch(/Should I replace it with \*\*1 × Gulab Jamun/);
+    expect(await c.cart()).toBe(before);
+    await c.say('No, keep my cart');
+    expect(await c.cart()).toBe(before);
+    await c.say('also add a gulab jamun');
+    await c.say('Yes, replace it');
+    expect(await c.cart()).toMatch(/^1 gulab jamun/);
+    expect(await c.order()).toBeNull();
+  });
+  it('takes a yes to another question as an answer to that question, not to the order', async () => {
+    const c = await chat();
+    await c.say('masala dosa');
+    expect(await c.say('butter naan')).toMatch(/Would you like that instead\?/);
+    await c.say('yes');
+    expect(await c.order()).toBeNull();
+  });
+  it('answers questions about the order, and knows the usual', async () => {
+    const c = await chat();
+    await c.say('dal makhani');
+    expect(await c.say("what's the total?")).toMatch(/The total is \*\*₹\d+/);
+    expect(await c.say('how long will it take?')).toMatch(/about \*\*\d+ minutes\*\*/);
+    expect(await c.say('never mind')).toMatch(/haven’t ordered anything/);
+    expect(await c.say('clear my cart')).toMatch(/cart is empty/);
+    expect(await c.cart()).toBe('');
+    expect(await c.say('my usual')).toMatch(/no past orders/);
+    await c.say('dal makhani'); await c.say('yes');
+    expect(await c.order()).toBe('PLACED');
+    await c.say('my usual');
+    expect(await c.cart()).toMatch(/^1 dal makhani/);
+  });
+  it('takes two dishes in one message, and says what it leaves out', async () => {
+    const c = await chat();
+    await c.say('one dal makhani and two jeera rice');
+    expect(await c.cart()).toMatch(/^1 dal makhani.*, 2 jeera rice/);
+    expect(await c.say('swap the jeera rice for lobster')).not.toMatch(/swapped/);
+    expect(await c.cart()).toMatch(/2 jeera rice/);
+    const d = await chat();
+    expect(await d.say('masala dosa and 1 filter coffee')).toMatch(/couldn't find \*\*Coffee\*\*.*left it out.*Masala Dosa/s);
+    const e = await chat();
+    expect(await e.say('masala dosa and gulab jamun')).toMatch(/No restaurant near you has all of these.*left out \*\*Gulab Jamun\*\*/s);
+    expect(await e.cart()).toMatch(/^1 .*masala dosa/);
+  });
+  it('never changes the cart for a question or a "don’t"', async () => {
+    const c = await chat();
+    await c.say('masala dosa for 3');
+    const before = await c.cart();
+    for (const t of ['will that empty my cart?', 'cart khali mat karo', "don't remove the dosa", 'is there any gulab jamun?', 'how much for 2?', "I don't want anything else", 'kuch aur nahi chahiye', 'not too expensive, good',
+      'one of us is allergic to peanuts', 'I can wait for 10 minutes', 'one more thing, please ring the bell', 'extra chutney with the dosa please', 'yes place the dosa order', 'no change']) {
+      await c.say(t);
+      expect(await c.cart(), t).toBe(before);
+    }
+    await c.say('is it okay'); await c.say('do we have a deal');
+    expect(await c.order()).toBeNull();
+  });
+  it('says every change to the cart out loud', async () => {
+    const c = await chat();
+    await c.say('masala dosa for 2'); await c.say('add idli');
+    expect(await c.say('remove the idli from my cart')).toMatch(/I removed 1 × Idli Sambar/);
+    expect(await c.say('do aur')).toMatch(/I changed \*\*Masala Dosa.*\*\* from 2 to 4/);
+    expect(await c.say('actually idli instead of dosa')).toMatch(/I swapped \*\*Masala Dosa.*\*\* for \*\*Idli Sambar/);
+    expect(await c.say('actually cancel all')).toMatch(/I removed .*Your cart is empty now/s);
+  });
+  it('repeats a whole order', async () => {
+    const c = await chat();
+    await c.say('masala dosa for 2'); await c.say('add idli'); await c.say('yes');
+    await c.say('dal makhani');
+    expect(await c.say('repeat my last order')).toMatch(/replace it with \*\*2 × Masala Dosa.*\*\* and \*\*1 × Idli/);
+    await c.say('yes');
+    expect(await c.cart()).toMatch(/^2 masala dosa.*, 1 idli/);
+  });
+  it('offers ideas when nothing fits, and takes "the second one"', async () => {
+    const c = await chat();
+    const ideas = await c.say('veg thali for 2');
+    const second = ideas.match(/2\. \*\*(.+?)\*\*/)![1];
+    expect(await c.cart()).toBe('');
+    await c.say('the second one');
+    expect(await c.cart()).toBe(`1 ${second.toLowerCase()}`);
   });
 });

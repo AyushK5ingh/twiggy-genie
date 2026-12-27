@@ -45,6 +45,7 @@ How to order
 Choosing dishes
 - "under ₹300" limits the whole order unless they say per person. "for two" means quantity 2.
 - "spicy" is min_spice 3. "light" or "mild" is max_spice 2. Pass delivery time limits as max_eta_minutes.
+- For two or more dishes, search once with the dishes list, then add each one with its own quantity from the same restaurant. If something is in missing_dishes, say so.
 - One order comes from one restaurant. For "make it two", use add_to_cart with mode "set". For a swap, set the old dish to 0 and add the new one.
 - If search says match "partial" or "none", that dish is not sold in their city. Say so, suggest the closest safe dish with its price, and ask. Do not add it until they agree. Then add the quantity they first asked for and preview it.
 - If the dish they want is unsafe for their diet or allergies, say so plainly, then suggest one safe alternative. Do not add it until they agree.
@@ -90,11 +91,21 @@ async function connect(ctx: Ctx) {
   return { client, call, close: () => client.close() };
 }
 
+const showsTotal = (reply: string, total: number) => new RegExp(`(?<!\\d)${total}(?!\\d)`).test(reply.replace(/,/g, ''));
+const lastQuestion = (reply: string) => reply.match(/[^.!?\n]*\?/g)?.at(-1) ?? '';
+/** True when the reply ends by asking about another dish or a change. A yes to that is not a yes to the order. */
+export const asksSomethingElse = (reply: string) => /\b(?:instead|replace|swap|add|also|too|another|else|anything|something|remove|change|different|which|what|with (?:that|it))\b/i.test(lastQuestion(reply));
+const asksToOrder = (reply: string) => /\b(?:place|confirm|are you sure|still want|go ahead|proceed|order (?:it|this|kar))\b/i.test(lastQuestion(reply)) && !asksSomethingElse(reply);
+
 export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: string[] } = {}): AsyncGenerator<GenieEvent> {
   const sql = await db();
   const [{ now }] = await sql`select now() as now`;
   const latest = history.at(-1)!.text;
-  const saidYes = isAffirmative(latest);
+  // A yes counts only as an answer to the order itself, not to "would you like a kathi roll instead?".
+  const waiting = await pendingConfirmation(user);
+  const lastReply = history.slice(0, -1).findLast((m) => m.role === 'assistant')?.text.replace(/\[Dishes found earlier:[\s\S]*$/, '') ?? '';
+  const shown = Boolean(waiting && showsTotal(lastReply, waiting.total) && (!asksSomethingElse(lastReply) || /\b(?:place|order|confirm)\b/i.test(latest)));
+  const saidYes = isAffirmative(latest) && shown;
   const chat = readChat(options.said ?? history.filter((m) => m.role === 'user').map((m) => m.text));
   // What the user said in an earlier chat about this cart still counts, also while a swap empties the cart for a moment.
   const saved = await rememberForCart(user.id, chat.keep, chat.fine);
@@ -110,6 +121,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   let placed: any = null;
   let cartChanged = false;
   let preview: any = null;
+  let offered = false; // this reply suggests another dish, so its question is not about the order
   const usage = { input: 0, output: 0 };
 
   const traced = async (name: string, args: Record<string, unknown>, id = `t${toolCalls}`) => {
@@ -150,12 +162,13 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
           const refused = t.name === 'add_to_cart' ? await refuseSubstitute(input) : null;
           if (!refused) return traced(t.name, input, toolCallId);
           toolCalls++;
+          offered = true;
           queue.push({ type: 'tool-start', id: toolCallId, name: t.name, input }, { type: 'tool-end', id: toolCallId, name: t.name, output: refused });
           return refused;
         },
       })]));
-      const [cart, pending, usual] = await Promise.all([viewCart(ctx), pendingConfirmation(user), usualDishes(user)]);
-      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending, usual, saidYes })}`;
+      const [cart, usual] = await Promise.all([viewCart(ctx), usualDishes(user)]);
+      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes })}`;
       const messages: ModelMessage[] = history.map((m) => ({ role: m.role, content: m.text }));
 
       let used = '';
@@ -199,7 +212,9 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
           if (held) { reply += held; yield { type: 'text', delta: held }; mayPush = false; }
           if (!asked) {
             // Small models sometimes prepare an order and then forget to show it. A yes must always answer an order the user saw.
-            if (preview && !reply.replace(/,/g, '').includes(String(preview.total))) yield { type: 'text', delta: `\n\n${previewText(preview)}` };
+            if (preview && !showsTotal(reply, preview.total)) yield { type: 'text', delta: `\n\n${previewText(preview)}` };
+            // The same when the model asks "Shall I place it?" or "Are you sure?" in its own words, without the total.
+            if (waiting && !preview && !placed && !cartChanged && !offered && asksToOrder(reply) && !showsTotal(reply, waiting.total)) yield { type: 'text', delta: `\n\nYour order comes to **₹${waiting.total.toLocaleString('en-IN')}**.` };
             yield { type: 'done', model: used, usage, toolCalls };
             return;
           }
@@ -224,8 +239,8 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     // No key, or every free model is over its limit: carry on with rules instead of an error.
     // The model may have filled the cart before it failed. Finish that order instead of adding a second dish.
     const current = cartChanged ? await traced('preview_order', {}) : null;
-    const text = current && !current.error ? previewText(current) : await basicReply(history, (name, args) =>
-      name === '__pending_confirmation' ? pendingConfirmation(user).then((p) => p ?? {}) : traced(name, args));
+    const text = current && !current.error ? previewText(current) : await basicReply(history, async (name, args) =>
+      name === '__pending_confirmation' ? { ...waiting, shown } : name === '__cart' ? viewCart(ctx) : name === '__usual' ? { dishes: await usualDishes(user) } : traced(name, args));
     while (queue.length) yield queue.shift()!;
     yield { type: 'text', delta: text };
     yield { type: 'done', model: 'basic', usage, toolCalls };

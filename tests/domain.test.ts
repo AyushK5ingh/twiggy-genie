@@ -91,8 +91,8 @@ describe('what the user says', () => {
     expect(statedConstraints(["I don't eat meat", 'egg biryani please']).diet).toBe('eggetarian');
   });
   it('accepts only a clear yes', () => {
-    for (const t of ['yes', 'Yes!', 'haan kar do', 'ok place it', 'go ahead', 'yes please', 'confirm', 'theek hai', 'yes, go ahead and place the order please', 'ok 👍', 'haan ji order kar do', 'yes that’s fine', 'sounds good']) expect(isAffirmative(t), t).toBe(true);
-    for (const t of ['yes but make it two', 'no', "don't place it", 'yes?', 'wait', 'nahi', 'yes, add a dosa', 'something nice', 'okay remove the dal', '', 'ok never mind', 'okay what is the total', 'ok hold on, let me think', 'should I place the order', 'sure later', 'order', 'thanks']) expect(isAffirmative(t), t).toBe(false);
+    for (const t of ['yes', 'Yes!', 'haan kar do', 'ok place it', 'go ahead', 'yes please', 'confirm', 'theek hai', 'yes, go ahead and place the order please', 'ok 👍', 'haan ji order kar do', 'yes that’s fine', 'sounds good', 'haan bhej do', 'chalo wahi, confirm', 'hmm ok yes go ahead']) expect(isAffirmative(t), t).toBe(true);
+    for (const t of ['yes but make it two', 'no', "don't place it", 'yes?', 'wait', 'nahi', 'yes, add a dosa', 'something nice', 'okay remove the dal', '', 'ok never mind', 'okay what is the total', 'ok hold on, let me think', 'should I place the order', 'sure later', 'order', 'thanks', 'is it okay', 'is it done', 'ok is my order confirmed', 'do kar do', 'hmm ok']) expect(isAffirmative(t), t).toBe(false);
   });
 });
 
@@ -124,7 +124,7 @@ describe('delivery', () => {
 describe('basic mode parsing', () => {
   it('reads the sample intents', () => {
     expect(parseRequest('order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian')).toMatchObject({ max_price: 300, max_eta_minutes: 30, min_spice: 3, query: undefined });
-    expect(parseRequest('order 10 paneer biryanis for the office')).toMatchObject({ quantity: 10, query: 'paneer biryanis' });
+    expect(parseRequest('order 10 paneer biryanis for the office')).toMatchObject({ quantity: 10, query: 'paneer biryani' });
     expect(parseRequest('chicken biryani for two')).toMatchObject({ quantity: 2, query: 'chicken biryani' });
     expect(parseRequest('a dessert under 150')).toMatchObject({ cuisine: 'Desserts', max_price: 150, quantity: 1 });
   });

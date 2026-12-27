@@ -302,14 +302,17 @@ export function readChat(userMessages: string[]) {
 }
 
 const YES = /(?:^|\s)(?:yes|yep|yeah|yup|y|ya|haan?|haa|ok|okay|sure|confirm|confirmed|proceed|place|perfect|great|done|theek|thik|bilkul|absolutely|definitely|go ahead|do it|order it|sounds good|looks good|kar do|kardo|👍)(?=\s|$)/;
-const YES_FILLER = new Set('yes yep yeah yup y ya haan han haa ha ok okay sure confirm confirmed proceed place perfect great done theek thik bilkul absolutely definitely go ahead do it order sounds looks good kar kardo karo de hai ji 👍 the my this that thats is right all alright fine now please pls plz thanks thank you and i anyway genie bhai'.split(' '));
+const YES_FILLER = new Set('yes yep yeah yup y ya haan han haa ha ok okay sure confirm confirmed proceed place perfect great done theek thik bilkul absolutely definitely go ahead do it order sounds looks good kar kardo karo de hai ji chalo wahi bhej bhejo bhejdo mangwa mangwao dijiye haanji 👍 the my this that thats is right all alright fine now please pls plz thanks thank you and i anyway genie bhai'.split(' '));
 
 /**
  * True only for a clear go-ahead, because this can place an order. Every word has to belong in a yes:
  * "yes but make it two" is a change, and "ok never mind" is a no. Anything unclear is asked again.
+ * "Is it okay" is a question, and "do kar do" is Hindi for "make it two".
  */
 export function isAffirmative(text: string): boolean {
   const t = text.trim().toLowerCase().replace(/👍\p{Emoji_Modifier}?/gu, ' 👍 ').replace(/['’]/g, '').replace(/[.!,]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^hm+ /.test(t) && /\b(?:yes|haan|go ahead|place|confirm|order)\b/.test(t)) return isAffirmative(t.replace(/^hm+ /, '')); // "hmm ok" is not sure yet
+  if (/^(?:(?:ok|okay|and|so) )*(?:is|are|was|will|did)\b|^do (?!it\b)|\bdo (?:kar|de|do|kardo)\b/.test(t)) return false;
   return t.length > 0 && YES.test(t) && t.split(' ').every((w) => YES_FILLER.has(w));
 }
 

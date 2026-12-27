@@ -149,7 +149,10 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
 
   const last = messages.at(-1) as Any | undefined;
   const offered = !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.output?.error?.code === 'SUBSTITUTE_NEEDS_YES') && !last.parts.some((p: Any) => p.toolName === 'preview_order' && p.output?.confirmation_id);
-  const awaitingYes = !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
+  const said = !busy && last?.role === 'assistant' ? last.parts.filter((p: Any) => p.type === 'text').map((p: Any) => p.text).join('') : '';
+  const replacing = said.includes('Should I replace it with');
+  const suggested = offered || /Would you like (?:that instead|\*\*[^*]+\*\* from \*\*[^*]+\*\*)\?/.test(said);
+  const awaitingYes = said.includes('is still waiting. Reply **yes**') || !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
     && !last.parts.some((p: Any) => p.toolName === 'place_order' && p.output?.order_id);
   // A friend added something after the order was shown, so it has to be shown again before a yes can count.
   const outdated = updates.some((u) => u.after === messages.length && u.text.includes(' added '));
@@ -183,7 +186,8 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
         {status === 'submitted' && <p className="thinking"><i /><i /><i />Genie is thinking</p>}
         {error && <p className="error" role="alert">That didn’t go through. <button className="link" onClick={() => regenerate()}>Try again</button></p>}
         {awaitingYes && <div className="ideas">{outdated ? <button className="yes" onClick={() => send('Check out')}>See the updated order</button> : <button className="yes" onClick={() => send('Yes')}>Yes</button>}<button onClick={() => send('No, show me something else')}>Something else</button></div>}
-        {offered && <div className="ideas"><button className="yes" onClick={() => send('Yes, that one')}>Yes, that one</button><button onClick={() => send('No, show me something else')}>Something else</button></div>}
+        {replacing && <div className="ideas"><button className="yes" onClick={() => send('Yes, replace it')}>Yes, replace it</button><button onClick={() => send('No, keep my cart')}>Keep my cart</button></div>}
+        {suggested && <div className="ideas"><button className="yes" onClick={() => send('Yes, that one')}>Yes, that one</button><button onClick={() => send('No, show me something else')}>Something else</button></div>}
         {awaitingYes && <Friends group={group} onGroup={onGroup} />}
         {live && <section className="slip track" aria-label="Live order"><header><b>{live.restaurant.name}</b><span>{live.minutes_left} min left</span></header><Route status={live.status} /></section>}
         <div ref={end} />

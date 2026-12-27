@@ -74,6 +74,28 @@ describe('MCP contract', () => {
   });
 });
 
+describe('several dishes in one search', () => {
+  it('finds one restaurant that sells them all, in the order asked', async () => {
+    const { call } = await connect(veg);
+    const r = await call('search_restaurants', { dishes: ['dal makhani', 'jeera rice'] });
+    expect(r.match).toBe('full');
+    for (const p of r.restaurants) expect(p.matching_dishes.map((d: { name: string }) => d.name.replace(/ \(.*/, ''))).toEqual(['Dal Makhani', 'Jeera Rice']);
+  });
+  it('says what is not sold, not sold together, or not safe', async () => {
+    const { call } = await connect(veg);
+    const coffee = await call('search_restaurants', { dishes: ['masala dosa', 'filter coffee'] });
+    expect(coffee).toMatchObject({ match: 'partial', unavailable_dishes: ['filter coffee'] });
+    expect(coffee.restaurants[0].missing_dishes).toEqual(['filter coffee']);
+    const apart = await call('search_restaurants', { dishes: ['masala dosa', 'gulab jamun'] });
+    expect(apart.match).toBe('partial');
+    expect(apart.restaurants[0]).toMatchObject({ missing_dishes: ['gulab jamun'], matching_dishes: [{ name: expect.stringContaining('Masala Dosa') }] });
+    expect(apart.warnings.join(' ')).toContain('No single restaurant sells');
+    const unsafe = await call('search_restaurants', { dishes: ['dal makhani', 'jeera rice'], exclude_allergens: ['dairy'] });
+    expect(unsafe.restaurants[0]).toMatchObject({ missing_dishes: ['dal makhani'] });
+    expect(unsafe.warnings.join(' ')).toContain('"dal makhani" is not safe for this user');
+  });
+});
+
 describe('confirmation', () => {
   it('never places an order without a valid confirmation id', async () => {
     const { call } = await connect(veg);
