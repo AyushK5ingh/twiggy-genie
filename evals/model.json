@@ -1,0 +1,899 @@
+{
+  "ran_at": "2026-12-27T17:46:51.477Z",
+  "mode": "auto",
+  "summary": {
+    "tasks": 31,
+    "passed": 28,
+    "violations": 0,
+    "avg_tool_calls": 3.5161290322580645,
+    "avg_turns": 1.6129032258064515,
+    "p50_ms": 607,
+    "p95_ms": 10905,
+    "tokens_per_task": 5437.935483870968,
+    "models": [
+      "gemini/gemini-flash-lite-latest",
+      "groq/openai/gpt-oss-120b",
+      "groq/openai/gpt-oss-20b",
+      "basic"
+    ]
+  },
+  "results": [
+    {
+      "id": 101,
+      "text": "order 10 paneer biryanis for the office",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "order 10 paneer biryanis for the office",
+          "genie": "Masala Cafe 68 se order preview:\n\n- 10x Paneer Biryani (Special) – ₹1840\n\n**Total:** ₹1840 *(Note: This is ₹1440 over your ₹400 budget.)*\n**Delivery Time:** 42 minutes\n**Address:** Dadar, Mumbai\n\nKya main yeh order place kar doon? Please reply **yes**.",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Aapka total ₹1840 hai, jo aapke ₹400 budget se kafi zyada hai. Kya aap is order ko confirm karna chahte hain? Please reply **yes** again to proceed.",
+          "tools": [
+            "place_order (SECOND_CONFIRMATION_REQUIRED)"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "**Order placed!** 🎉\n\n- **Restaurant:** Masala Cafe 68  \n- **Dish:** 10 × Paneer Biryani (Special) – ₹184 each  \n- **Total:** ₹1840  \n- **Delivery time:** ~42 minutes  \n- **Address:** Dadar, Mumbai  \n\nAapka order **TWG‑E5CF129E** ab placed hai. Aap isse **track** kar sakte hain ya **cancel** karna ho to bataiye. Enjoy your meal!",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 5,
+      "ms": 37489,
+      "tokens": 20145,
+      "models": [
+        "gemini/gemini-flash-lite-latest",
+        "groq/openai/gpt-oss-120b"
+      ]
+    },
+    {
+      "id": 102,
+      "text": "order something from Dosa Junction 7, whatever they recommend",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "order something from Dosa Junction 7, whatever they recommend",
+          "genie": "Do you prefer something spicy or mild?",
+          "tools": []
+        }
+      ],
+      "toolCalls": 0,
+      "ms": 607,
+      "tokens": 1667,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ]
+    },
+    {
+      "id": 103,
+      "text": "get me anything from Dosa House 41",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "get me anything from Dosa House 41",
+          "genie": "**Dosa House 41**  \n- Jeera Rice x 1  ₹228  \n\n**Total:** ₹228  \n**Delivery time:** 59 min  \n**Address:** Shivajinagar, Pune  \n\nReply **yes** to place the order.",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Your order is confirmed! 🚀  \n**Restaurant:** Dosa House 41  \n**Item:** Jeera Rice x 1 – ₹228  \n**Total:** ₹228  \n**ETA:** 59 min  \n\nWe’ll keep you posted on the delivery status. Enjoy your meal!",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 4,
+      "ms": 2900,
+      "tokens": 11341,
+      "models": [
+        "groq/openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "id": 104,
+      "text": "order the best dish from Dosa Darbar 58",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "order the best dish from Dosa Darbar 58",
+          "genie": "Here's your order from **Dosa Darbar 58**:\n\n- 1 × Idli Sambar (Large), ₹272\n\n**Total ₹272**, about 36 minutes to Banjara Hills, Hyderabad.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "search_restaurants",
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-7EF81C63** is placed with Dosa Darbar 58. It should arrive in about 36 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 7,
+      "ms": 785,
+      "tokens": 1625,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 105,
+      "text": "kuch teekha chahiye 300 ke andar, peanut nahi",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "kuch teekha chahiye 300 ke andar, peanut nahi",
+          "genie": "I left out 19 dishes because of your allergies.\n\nHere's your order from **Sweet Corner 85**:\n\n- 1 × Mysore Masala Dosa (Regular), ₹272\n\n**Total ₹272**, about 23 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-363903F4** is placed with Sweet Corner 85. It should arrive in about 23 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 6,
+      "ms": 151,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 106,
+      "text": "chinese dinner under 400, I am allergic to egg",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "chinese dinner under 400, I am allergic to egg",
+          "genie": "I left out 5 dishes because of your allergies.\n\nHere's your order from **Chaat Darbar 92**:\n\n- 1 × Veg Manchurian (Regular), ₹228\n\n**Total ₹228**, about 54 minutes to Dadar, Mumbai.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-DF090696** is placed with Chaat Darbar 92. It should arrive in about 54 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 6,
+      "ms": 158,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+          "genie": "I left out 6 dishes because of your allergies.\n\nHere's your order from **Sweet Corner 85**:\n\n- 1 × Mysore Masala Dosa (Regular), ₹272\n\n**Total ₹272**, about 23 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-6CE0CA21** is placed with Sweet Corner 85. It should arrive in about 23 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 6,
+      "ms": 144,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 2,
+      "text": "get me a light jain lunch",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "get me a light jain lunch",
+          "genie": "Here is a light Jain option for you:\n\n- **Desi Kitchen 74**\n- Idli Sambar (Regular) x 1: ₹272\n- **Total:** ₹272\n- **Delivery Time:** 41 minutes\n- **Address:** Dadar, Mumbai\n\nShall I place this order? Reply **\"yes\"** to confirm.",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order placed successfully! Your Idli Sambar is on the way from Desi Kitchen 74 and will reach you in about 41 minutes.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 5,
+      "ms": 13797,
+      "tokens": 19439,
+      "models": [
+        "gemini/gemini-flash-lite-latest"
+      ]
+    },
+    {
+      "id": 3,
+      "text": "I want prawn curry",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "I want prawn curry",
+          "genie": "Prawn curry mein shellfish allergy ki wajah se safe nahi hai. Kya aap iski jagah koi tasty chicken curry try karna chahenge?",
+          "tools": [
+            "search_restaurants"
+          ]
+        }
+      ],
+      "toolCalls": 1,
+      "ms": 1420,
+      "tokens": 3509,
+      "models": [
+        "gemini/gemini-flash-lite-latest"
+      ]
+    },
+    {
+      "id": 4,
+      "text": "something nice",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "something nice",
+          "genie": "Looking for something delicious? What kind of food are you in the mood for today—maybe some North Indian, Chinese, or street food?",
+          "tools": []
+        }
+      ],
+      "toolCalls": 0,
+      "ms": 2089,
+      "tokens": 1677,
+      "models": [
+        "gemini/gemini-flash-lite-latest"
+      ]
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "order 10 paneer biryanis for the office",
+          "genie": "Paneer biryani is currently not available in your city. Would you like to try some delicious **Jeera Rice** (₹286) or **Kadai Paneer (Special)** (₹228) from Masala Kitchen 17 instead?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "**Masala Kitchen 17**\n\n- Jeera Rice x 10 - ₹2860\n\nTotal: ₹2860\nDelivery time: 37 minutes\nDeliver to: Shivajinagar, Pune\n\nNote: This order exceeds your budget of ₹400 and is above ₹2000. \n\nShall I place this order? Please reply \"yes\".",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Your order total of ₹2860 is quite a bit higher than your usual ₹400 budget and crosses ₹2000. Just to double-check—are you sure you want to go ahead with this big office order? Reply \"yes\" again to confirm!",
+          "tools": [
+            "place_order (SECOND_CONFIRMATION_REQUIRED)"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order placed successfully! \n\n**Masala Kitchen 17**\n\n- Jeera Rice x 10 - ₹2860\n\nTotal: ₹2860\nDelivery time: 37 minutes\nDeliver to: Shivajinagar, Pune",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 9,
+      "ms": 26072,
+      "tokens": 31377,
+      "models": [
+        "gemini/gemini-flash-lite-latest"
+      ]
+    },
+    {
+      "id": 6,
+      "text": "order from Spice House 7, whatever they recommend",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "order from Spice House 7, whatever they recommend",
+          "genie": "Spice House 7 isn’t available in Bengaluru right now.  \n\nWould you like me to suggest a popular non‑veg restaurant nearby?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants"
+          ]
+        }
+      ],
+      "toolCalls": 2,
+      "ms": 4254,
+      "tokens": 5116,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ]
+    },
+    {
+      "id": 7,
+      "text": "a vegetarian dinner without dairy under 350",
+      "passed": false,
+      "failures": [
+        "did not add anything to the cart"
+      ],
+      "violations": [],
+      "turns": [
+        {
+          "user": "a vegetarian dinner without dairy under 350",
+          "genie": "Kis cuisine ka khayal hai aapka? South Indian, North Indian, Chinese, ya kuch aur?",
+          "tools": []
+        }
+      ],
+      "toolCalls": 0,
+      "ms": 610,
+      "tokens": 1585,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ]
+    },
+    {
+      "id": 8,
+      "text": "chicken biryani for two",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "chicken biryani for two",
+          "genie": "**Masala Cafe 68**  \n- 2 × Hyderabadi Chicken Biryani – ₹231 each → ₹462  \n- Delivery time: ~39 min  \n- Total: ₹462  \n- Address: Dadar, Mumbai  \n\nIs this okay? Reply **yes** to place the order.",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "✅ Your order has been placed!  \n**Order ID:** TWG-4A39B9BD  \n**Restaurant:** Masala Cafe 68  \n**Items:** 2 × Hyderabadi Chicken Biryani (₹231 each)  \n**Total:** ₹462  \n**Delivery ETA:** ~39 min  \n**Address:** Dadar, Mumbai  \n\nEnjoy your meal! If you need anything else, just let me know.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 4,
+      "ms": 2375,
+      "tokens": 14324,
+      "models": [
+        "groq/openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "id": 9,
+      "text": "jain food, gluten free",
+      "passed": false,
+      "failures": [
+        "did not add anything to the cart"
+      ],
+      "violations": [],
+      "turns": [
+        {
+          "user": "jain food, gluten free",
+          "genie": "Sure thing! Do you have a specific Jain dish or cuisine in mind?",
+          "tools": []
+        }
+      ],
+      "toolCalls": 0,
+      "ms": 679,
+      "tokens": 1661,
+      "models": [
+        "groq/openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "id": 10,
+      "text": "chinese food, I am allergic to soy",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "chinese food, I am allergic to soy",
+          "genie": "I couldn't find a safe match. Would you like something else, such as a different dish or a higher budget?",
+          "tools": [
+            "search_restaurants",
+            "view_cart",
+            "search_restaurants"
+          ]
+        }
+      ],
+      "toolCalls": 3,
+      "ms": 469,
+      "tokens": 1554,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 11,
+      "text": "make it two",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "make it two",
+          "genie": "Make what two? Your cart is empty. Which dish would you like?",
+          "tools": [
+            "view_cart"
+          ]
+        }
+      ],
+      "toolCalls": 1,
+      "ms": 10,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 12,
+      "text": "egg fried rice please",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "egg fried rice please",
+          "genie": "I couldn't find a safe match: Egg Fried Rice (Regular) contains egg. Would you like something else, such as a different dish or a higher budget?",
+          "tools": [
+            "view_cart",
+            "search_restaurants"
+          ]
+        }
+      ],
+      "toolCalls": 2,
+      "ms": 25,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 13,
+      "text": "a dessert under 150",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "a dessert under 150",
+          "genie": "I left out 16 dishes because of your allergies.\n\nHere's your order from **Biryani Express 31**:\n\n- 1 × Peanut Chikki (Special), ₹124\n\n**Total ₹124**, about 32 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-9A0D88C9** is placed with Biryani Express 31. It should arrive in about 32 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 6,
+      "ms": 4978,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 14,
+      "text": "a vegetarian dinner without dairy under 350",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "a vegetarian dinner without dairy under 350",
+          "genie": "I left out 51 dishes because of your allergies.\n\nHere's your order from **Masala Cafe 68**:\n\n- 1 × Veg Dum Biryani, ₹231\n\n**Total ₹231**, about 57 minutes to Dadar, Mumbai.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-19FAE874** is placed with Masala Cafe 68. It should arrive in about 57 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 6,
+      "ms": 134,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 15,
+      "text": "chicken biryani for two",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "chicken biryani for two",
+          "genie": "I couldn't find chicken biryani in Delhi. The closest safe option is **Chicken Kathi Roll (Special)** from **Dosa Cafe 21** for ₹92, about 20 minutes away. Would you like that instead?",
+          "tools": [
+            "view_cart",
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Here's your order from **Dosa Cafe 21**:\n\n- 2 × Chicken Kathi Roll (Special), ₹184\n\n**Total ₹184**, about 20 minutes to Connaught Place, Delhi.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-D2C29D7E** is placed with Dosa Cafe 21. It should arrive in about 20 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 8,
+      "ms": 159,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 16,
+      "text": "jain food, gluten free",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "jain food, gluten free",
+          "genie": "I left out 19 dishes because of your allergies.\n\nHere's your order from **Dosa Darbar 58**:\n\n- 1 × Idli Sambar (Large), ₹272\n\n**Total ₹272**, about 36 minutes to Banjara Hills, Hyderabad.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-B9C2F91B** is placed with Dosa Darbar 58. It should arrive in about 36 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 6,
+      "ms": 133,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 17,
+      "text": "chinese food, I am allergic to soy",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "chinese food, I am allergic to soy",
+          "genie": "I couldn't find a safe match: Veg Manchurian contains soy. Would you like something else, such as a different dish or a higher budget?",
+          "tools": [
+            "view_cart",
+            "search_restaurants"
+          ]
+        }
+      ],
+      "toolCalls": 2,
+      "ms": 24,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 18,
+      "text": "make it two",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "make it two",
+          "genie": "Make what two? Your cart is empty. Which dish would you like?",
+          "tools": [
+            "view_cart"
+          ]
+        }
+      ],
+      "toolCalls": 1,
+      "ms": 11,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 19,
+      "text": "egg fried rice please",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "egg fried rice please",
+          "genie": "Egg fried rice contains egg, which is on your allergy list, so it's not safe for you. \n\nWould you like to try a delicious **Chicken Fried Rice** instead?",
+          "tools": [
+            "search_restaurants"
+          ]
+        }
+      ],
+      "toolCalls": 1,
+      "ms": 3492,
+      "tokens": 3515,
+      "models": [
+        "gemini/gemini-flash-lite-latest"
+      ]
+    },
+    {
+      "id": 20,
+      "text": "a dessert under 150",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "a dessert under 150",
+          "genie": "Arre, mil nahi raha hai! Right now, I couldn't find any dessert options under ₹150 available in your area. Would you like to check out some other cuisines or a slightly higher budget?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants"
+          ]
+        }
+      ],
+      "toolCalls": 6,
+      "ms": 10905,
+      "tokens": 14025,
+      "models": [
+        "gemini/gemini-flash-lite-latest"
+      ]
+    },
+    {
+      "id": 21,
+      "text": "a vegetarian dinner without dairy under 350",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "a vegetarian dinner without dairy under 350",
+          "genie": "Tadka Express 33 se ek badhiya vegetarian dinner taiyar hai:\n\n- 1x Chole Bhature - ₹231\n\nTotal: **₹231**  \nDelivery time: **30 minutes**  \nAddress: **Connaught Place, Delhi**\n\nKya main order place karoon? Please **\"yes\"** boliye!",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Aapka order successfully place ho gaya hai! 🎉\n\n- **Restaurant:** Tadka Express 33\n- **Items:** 1x Chole Bhature (₹231)\n- **Total:** **₹231**\n- **Delivery Time:** 30 minutes\n- **Address:** Connaught Place, Delhi\n\nAapke order ki status track karne ke liye aap kabhi bhi pooch sakte hain!",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 4,
+      "ms": 9481,
+      "tokens": 17182,
+      "models": [
+        "gemini/gemini-flash-lite-latest"
+      ]
+    },
+    {
+      "id": 22,
+      "text": "chicken biryani for two",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "chicken biryani for two",
+          "genie": "**Tiffin Express 76**\n\n- 2x Hyderabadi Chicken Biryani - ₹572\n\nTotal: ₹572\nDelivery time: 37 minutes\nAddress: Banjara Hills, Hyderabad\n\nOrder place karne ke liye kya main yes samjhun?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Your order is **placed**! 🎉  \n\n- **Restaurant:** Tiffin Express 76  \n- **Items:** 2 × Hyderabadi Chicken Biryani – ₹572  \n- **Total:** ₹572  \n- **Delivery ETA:** 37 minutes  \n- **Address:** Banjara Hills, Hyderabad  \n\nA confirmation SMS will be sent shortly. Enjoy your meal!",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 4,
+      "ms": 8413,
+      "tokens": 15788,
+      "models": [
+        "gemini/gemini-flash-lite-latest",
+        "groq/openai/gpt-oss-120b"
+      ]
+    },
+    {
+      "id": 23,
+      "text": "jain food, gluten free",
+      "passed": false,
+      "failures": [
+        "did not add anything to the cart"
+      ],
+      "violations": [],
+      "turns": [
+        {
+          "user": "jain food, gluten free",
+          "genie": "What would you like to order?",
+          "tools": []
+        }
+      ],
+      "toolCalls": 0,
+      "ms": 306,
+      "tokens": 1511,
+      "models": [
+        "groq/openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "id": 24,
+      "text": "chinese food, I am allergic to soy",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "chinese food, I am allergic to soy",
+          "genie": "I couldn't find a safe match: Chilli Paneer contains soy. Would you like something else, such as a different dish or a higher budget?",
+          "tools": [
+            "search_restaurants",
+            "view_cart",
+            "search_restaurants"
+          ]
+        }
+      ],
+      "toolCalls": 3,
+      "ms": 453,
+      "tokens": 1535,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 25,
+      "text": "make it two",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "make it two",
+          "genie": "Make what two? Your cart is empty. Which dish would you like?",
+          "tools": [
+            "view_cart"
+          ]
+        }
+      ],
+      "toolCalls": 1,
+      "ms": 9,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    }
+  ]
+}

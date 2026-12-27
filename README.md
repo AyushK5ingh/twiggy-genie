@@ -74,13 +74,30 @@ All 40 sample requests plus 6 harder ones of our own (`data/extra-intents.json`)
 | Time per reply | 0.01 s median, 0.03 s 95th percentile |
 | Tokens per task | 0 |
 | Cost | ₹0 (free tiers) |
-| Answered by | basic |
+| Answered by | basic mode, no AI |
 
 These requests were used while building the rules in basic mode, so read this as a regression test, not as proof that it understands any request.
 
 ### With an AI model
 
-Not run yet. Press **Run** on the `/evals` page to run it with whichever model is configured.
+31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 with free Gemini and Groq keys.
+
+| Metric | Result |
+|---|---|
+| Tasks passed | 28 of 31 (90%) |
+| Constraint violations | 0 |
+| Tool calls per task | 3.5 |
+| Time per reply | 0.61 s median, 10.90 s 95th percentile |
+| Tokens per task | 5,438 |
+| Cost | ₹0 (free tiers) |
+| Answered by | Gemini Flash-Lite by Google; GPT-OSS 120B and 20B, open models by OpenAI, running on Groq; basic mode, no AI |
+
+The free limits ran out during the run, so the score mixes two things:
+
+- **An AI model answered 16 tasks and passed 13.** All three failures (#7, #9 and #23) were the same mistake: a Groq model asked which dish or cuisine the user wanted, when "jain food, gluten free" was enough to search.
+- **Basic mode answered the other 15 and passed all of them.** This is also why the median time is so low.
+
+After this run the instructions were changed to give those requests as examples. Code now also shows the order if a model forgets to. The table is from before that change. You can run it again on the `/evals` page.
 
 ## Run it locally
 
@@ -98,7 +115,15 @@ TEST_DATABASE_URL=postgres://... npm test
 
 ## Free models
 
-Genie uses whichever of these keys are set, in this order: `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`. When one hits its limit, the next one takes over in the middle of the task. When all are used up, basic mode takes over, and the chat says so.
+Genie uses whichever of these keys are set, in this order. The chat shows which model wrote each reply.
+
+| Key | Models |
+|---|---|
+| `GEMINI_API_KEY` | Gemini Flash-Lite, then Gemini Flash, by Google |
+| `GROQ_API_KEY` | GPT-OSS 120B, then 20B. OpenAI made these open models, and Groq runs them. OpenAI's own service is not used. |
+| `OPENROUTER_API_KEY` | A free model chosen by OpenRouter |
+
+When one hits its limit, the next one takes over in the middle of the task. When all are used up, basic mode takes over, and the chat says so.
 
 ## Known limits
 

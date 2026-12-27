@@ -70,6 +70,8 @@ Each turn the agent gets the profile, cart and pending preview fresh from the da
 - **An allergy was forgotten in a long chat.** Only the last 16 messages were kept, and the allergy check read the same shortened list. It now reads everything the user has said, and a test covers it.
 - **The order doubled when a free quota ran out.** Basic mode started the request again and added a second dish. It now finishes the cart the model had already filled.
 - **Changing the cart after the preview got stuck.** The old confirmation was correctly refused, but basic mode never made a new one. It now shows the changed order and asks again.
+- **The model asked when it should have acted.** With real models, 3 of 31 evals failed because Groq answered "jain food, gluten free" with "What would you like to order?". The instructions now say that any one detail is enough, with that request as an example.
+- **A model prepared an order but did not show it.** The smallest Groq model called `preview_order` and then replied "What would you like to order?". A "yes" to that would have confirmed an order the user never saw. Code now adds the order to the reply whenever the model leaves out the total.
 - **Free providers disagree on details.** Some refuse a model's own reasoning when it is sent back, or tools without parameters. Genie now sends the plainest form to all of them.
 
 ## Next
