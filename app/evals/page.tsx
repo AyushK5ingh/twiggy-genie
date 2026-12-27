@@ -11,7 +11,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export default function Evals() {
   const [results, setResults] = useState<Result[]>([]);
   const [running, setRunning] = useState(false);
-  const [count, setCount] = useState(26);
+  const [count, setCount] = useState(31);
   const [mode, setMode] = useState<'auto' | 'basic'>('auto');
   const [copied, setCopied] = useState(false);
   const stop = useRef(false);
@@ -31,9 +31,9 @@ export default function Evals() {
   return (
     <main className="evals">
       <h1>Genie evals</h1>
-      <p>Runs 40 sample requests and 6 harder ones of our own, end to end on this site, each with a new user. Results are graded from the cart and orders in the database, not from what Genie says.</p>
+      <p>Runs 40 sample requests and 6 harder ones of our own, end to end on this site, each with a new user. Orders are graded from the cart and orders in the database, not from what Genie says. When the right answer is to ask or refuse, the reply is checked too.</p>
       <div className="controls">
-        <select aria-label="Number of tasks" value={count} onChange={(e) => setCount(Number(e.target.value))} disabled={running}><option value={6}>6 hard tasks</option><option value={26}>26 tasks</option><option value={46}>All 46 tasks</option></select>
+        <select aria-label="Number of tasks" value={count} onChange={(e) => setCount(Number(e.target.value))} disabled={running}><option value={6}>6 hard tasks</option><option value={31}>31 tasks (25 samples)</option><option value={46}>All 46 tasks</option></select>
         <select aria-label="Mode" value={mode} onChange={(e) => setMode(e.target.value as 'auto')} disabled={running}><option value="auto">AI model</option><option value="basic">Basic mode, no AI</option></select>
         {running ? <button className="quiet" onClick={() => { stop.current = true; }}>Stop</button> : <button className="primary" onClick={start}>Run</button>}
         {results.length > 0 && !running && <button className="quiet" onClick={() => navigator.clipboard.writeText(toMarkdown(results)).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy results'}</button>}

@@ -1,5 +1,5 @@
 /**
- * npm run eval -- [--base http://localhost:3000] [--mode basic] [--limit 25] [--pause 0]
+ * npm run eval -- [--base http://localhost:3000] [--mode basic] [--limit 31] [--pause 0]
  * Free tiers limit requests per minute, so use --pause 4 (seconds between tasks) with a real model.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';

@@ -50,11 +50,17 @@ Or add it to Cursor (`~/.cursor/mcp.json`):
 { "mcpServers": { "twiggy": { "url": "LIVE_URL/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
 ```
 
+Or add it to Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "LIVE_URL/mcp", "--header", "Authorization:${AUTH}"], "env": { "AUTH": "Bearer twg_..." } } } }
+```
+
 Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
 
 ## Eval results
 
-Each task creates a new user, talks to the live chat endpoint, says "yes" when shown a preview, and is graded from the cart and orders in the database. It is not graded from what Genie says.
+Each task creates a new user, talks to the live chat endpoint, says "yes" when shown a preview, and is graded from the cart and orders in the database. In 20 of the 46 tasks the right answer is to ask or refuse. For those, the grader checks that nothing was added or ordered, and then reads the reply.
 
 ### Basic mode, no AI model
 

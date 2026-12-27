@@ -44,7 +44,7 @@ Genie adds one more check that other clients cannot have. The preview must be ol
 
 It asks only when the request gives it nothing to search for: "something nice", or "make it two" with an empty cart. Otherwise it acts, because adding to a cart is easy to undo and the preview is a natural point to object. The step that cannot be undone, placing the order, always waits.
 
-Each turn the agent gets the profile, cart and pending preview fresh from the database, not from chat history. History sent by the browser is never trusted for anything that matters.
+Each turn the agent gets the profile, cart and pending preview fresh from the database, not from chat history. The browser sends the chat history, so it is only used to make limits stricter. It can never loosen the profile, change the cart or confirm an order by itself.
 
 ## Data
 
@@ -66,7 +66,10 @@ Each turn the agent gets the profile, cart and pending preview fresh from the da
 
 - **The first eval score was too kind.** It showed 38 of 40, but three of those passes had ordered the wrong food. Bengaluru, Delhi and Pune sell no biryani, and Genie quietly picked something else. The grader only checked diet, price and confirmation. It now checks that the cart holds what was asked for, which exposed the three failures.
 - **"Biryani" returned a dessert.** Search matched any dish at "Biryani Express". A restaurant's name now counts only when it is given in full. When a city does not sell a dish, search says so, and Genie offers the closest one and waits.
-- **Two failures were not failures.** "A dessert under 150" has no answer in Mumbai or Hyderabad, because no dessert place there is open. The grader now checks the menu before blaming the agent.
+- **Two failures were not failures.** "A dessert under 150" has no answer in Mumbai or Hyderabad, because the data has no dessert restaurant in either city. The grader now checks the menu before blaming the agent.
+- **An allergy was forgotten in a long chat.** Only the last 16 messages were kept, and the allergy check read the same shortened list. It now reads everything the user has said, and a test covers it.
+- **The order doubled when a free quota ran out.** Basic mode started the request again and added a second dish. It now finishes the cart the model had already filled.
+- **Free providers disagree on details.** Some refuse a model's own reasoning when it is sent back, or tools without parameters. Genie now sends the plainest form to all of them.
 
 ## Next
 
