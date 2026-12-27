@@ -36,6 +36,6 @@ export function candidates(): Candidate[] {
 export function rest(id: string, error: unknown) {
   const status = (error as { statusCode?: number })?.statusCode;
   // A limit clears quickly. A bad key or a removed model will not, so leave it alone for longer.
-  const seconds = status === 429 ? 60 : status && status < 500 ? 600 : 30;
+  const seconds = status === 429 ? 60 : status && [401, 403, 404].includes(status) ? 600 : 30;
   resting.set(id, Date.now() + seconds * 1000);
 }

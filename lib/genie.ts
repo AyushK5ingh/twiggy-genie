@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
-import { basicReply, type History } from './basic';
+import { basicReply, previewText, type History } from './basic';
 import { pendingConfirmation, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
 import { isAffirmative, statedConstraints } from './domain';
@@ -10,6 +10,22 @@ import { candidates, rest } from './llm';
 import { createTwiggyServer } from './mcp';
 
 const MAX_STEPS = 8;
+const MODEL_BUDGET_MS = 80_000; // leaves time for basic mode inside the route's 120 seconds
+
+/** Some free providers refuse "$schema" and tools with no parameters, so send the plainest form. Our server ignores the extra field. */
+function plainSchema(schema: { properties?: object; required?: string[] }) {
+  const properties = Object.keys(schema.properties ?? {}).length ? schema.properties : { note: { type: 'string', description: 'Leave empty' } };
+  return { type: 'object', properties, ...(schema.required?.length && { required: schema.required }) };
+}
+
+/** Groq refuses replayed reasoning. Gemini refuses another provider's tool call unless it carries this documented placeholder. */
+function portable(messages: ModelMessage[], from: string): ModelMessage[] {
+  return messages.map((m) => (m.role !== 'assistant' || typeof m.content === 'string' ? m : {
+    ...m,
+    content: m.content.filter((p) => p.type !== 'reasoning').map((p) => (p.type === 'tool-call' && !from.startsWith('gemini/')
+      ? { ...p, providerOptions: { ...p.providerOptions, gemini: { thoughtSignature: 'skip_thought_signature_validator' } } } : p)),
+  }));
+}
 
 export type GenieEvent =
   | { type: 'text'; delta: string }
@@ -73,20 +89,21 @@ async function connect(ctx: Ctx) {
   return { client, call, close: () => client.close() };
 }
 
-export async function* runGenie(user: User, history: History, options: { mode?: 'basic' } = {}): AsyncGenerator<GenieEvent> {
+export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: string[] } = {}): AsyncGenerator<GenieEvent> {
   const sql = await db();
   const [{ now }] = await sql`select now() as now`;
   const latest = history.at(-1)!.text;
   const saidYes = isAffirmative(latest);
   const ctx: Ctx = {
     user,
-    stated: statedConstraints(history.filter((m) => m.role === 'user').map((m) => m.text)),
+    stated: statedConstraints(options.said ?? history.filter((m) => m.role === 'user').map((m) => m.text)),
     turn: { startedAt: now as Date, affirmative: saidYes },
   };
   const mcp = await connect(ctx);
   const queue: GenieEvent[] = [];
   let toolCalls = 0;
   let placed: any = null;
+  let cartChanged = false;
   const usage = { input: 0, output: 0 };
 
   const traced = async (name: string, args: Record<string, unknown>, id = `t${toolCalls}`) => {
@@ -94,6 +111,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     queue.push({ type: 'tool-start', id, name, input: args });
     const output = await mcp.call(name, args);
     if (name === 'place_order' && !output.error) placed = output;
+    if (name === 'add_to_cart' && !output.error) cartChanged = true;
     queue.push({ type: 'tool-end', id, name, output });
     return output;
   };
@@ -103,7 +121,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
       const { tools: listed } = await mcp.client.listTools();
       const tools: ToolSet = Object.fromEntries(listed.map((t) => [t.name, dynamicTool({
         description: t.description,
-        inputSchema: jsonSchema(t.inputSchema as never),
+        inputSchema: jsonSchema(plainSchema(t.inputSchema) as never),
         execute: (args, { toolCallId }) => traced(t.name, (args ?? {}) as Record<string, unknown>, toolCallId),
       })]));
       const [cart, pending, usual] = await Promise.all([viewCart(ctx), pendingConfirmation(user), usualDishes(user)]);
@@ -111,12 +129,14 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
       const messages: ModelMessage[] = history.map((m) => ({ role: m.role, content: m.text }));
 
       let used = '';
+      const deadline = Date.now() + MODEL_BUDGET_MS;
       for (let step = 0; step < MAX_STEPS; ) {
         const next = candidates()[0];
-        if (!next) break;
+        const left = deadline - Date.now();
+        if (!next || left < 1000) break;
         let wrote = false;
         try {
-          const result = streamText({ model: next.model, instructions, messages, tools, maxRetries: 0, temperature: 0.2, abortSignal: AbortSignal.timeout(45_000), onError: () => {} });
+          const result = streamText({ model: next.model, instructions, messages, tools, maxRetries: 0, temperature: 0.2, abortSignal: AbortSignal.timeout(Math.min(30_000, left)), onError: () => {} });
           let asked = false;
           for await (const part of result.stream) {
             if (part.type === 'error') throw part.error;
@@ -132,7 +152,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
           used = next.id;
           if (!asked) { yield { type: 'done', model: used, usage, toolCalls }; return; }
           if (wrote) yield { type: 'text', delta: '\n\n' };
-          messages.push(...final.response.messages);
+          messages.push(...portable(final.response.messages, next.id));
           step++;
         } catch (e) {
           console.warn(`model ${next.id} failed:`, e instanceof Error ? e.message.slice(0, 200) : e);
@@ -149,7 +169,9 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     }
 
     // No key, or every free model is over its limit: carry on with rules instead of an error.
-    const text = await basicReply(history, (name, args) =>
+    // The model may have filled the cart before it failed. Finish that order instead of adding a second dish.
+    const preview = cartChanged ? await traced('preview_order', {}) : null;
+    const text = preview && !preview.error ? previewText(preview) : await basicReply(history, (name, args) =>
       name === '__pending_confirmation' ? pendingConfirmation(user).then((p) => p ?? {}) : traced(name, args));
     while (queue.length) yield queue.shift()!;
     yield { type: 'text', delta: text };
