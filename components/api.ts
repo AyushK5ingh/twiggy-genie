@@ -9,6 +9,8 @@ export type Cart = {
 export type Order = {
   order_id: string; status: string; restaurant: { name: string }; items: { name: string; quantity: number }[]; total: number;
   deliver_to: string; minutes_left: number; can_cancel: boolean; history: { status: string; at: string }[];
+  /** Only when friends added to the order. */
+  shares?: { name: string; amount: number }[];
 };
 
 export type Group = { code: string; friends: string[]; items: { dish_id: string; name: string; quantity: number; unit_price: number; added_by: { member_id: string; name: string; quantity: number }[] }[] };

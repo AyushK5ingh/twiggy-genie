@@ -24,6 +24,8 @@ const Order = {
   total: z.number(), currency: z.literal('INR'), deliver_to: z.string(), placed_at: z.string(), eta_minutes: z.number(),
   minutes_left: z.number(), can_cancel: z.boolean(), history: z.array(z.object({ status: z.string(), at: z.string() })),
 };
+/** Some assistants send numbers as text. Only that is converted: z.coerce also turns null, "" and false into 0, and quantity 0 removes a dish. */
+const number = (n: z.ZodNumber) => z.preprocess((v) => (typeof v === 'string' && v.trim() ? Number(v) : v), n);
 const allergens = z.array(z.string()).optional().describe('Extra allergens the user mentioned, such as ["peanut"]. Can only add to the profile, never relax it.');
 
 export const INSTRUCTIONS = `Twiggy food ordering. The user's diet, allergens, city and address come from their account and are enforced by the server.
@@ -56,15 +58,15 @@ export function createTwiggyServer(ctx: shop.Ctx) {
       dishes: z.array(z.string().max(60)).max(4).optional().describe('Two to four dishes for one order, such as ["dal makhani", "jeera rice"]. Finds a restaurant that sells them all. Use this in place of query'),
       cuisine: z.string().max(40).optional().describe('One of: South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani, Desserts'),
       veg_only: z.boolean().optional(),
-      max_price: z.coerce.number().min(1).optional().describe('Highest price of one dish in rupees'),
-      min_rating: z.coerce.number().min(0).max(5).optional(),
-      max_eta_minutes: z.coerce.number().min(1).optional().describe('Longest delivery time, preparation plus travel'),
-      min_spice: z.coerce.number().int().min(0).max(5).optional().describe('0 is mild, 5 is very hot. "Spicy" is 3 or more'),
-      max_spice: z.coerce.number().int().min(0).max(5).optional(),
+      max_price: number(z.number().min(1)).optional().describe('Highest price of one dish in rupees'),
+      min_rating: number(z.number().min(0).max(5)).optional(),
+      max_eta_minutes: number(z.number().min(1)).optional().describe('Longest delivery time, preparation plus travel'),
+      min_spice: number(z.number().int().min(0).max(5)).optional().describe('0 is mild, 5 is very hot. "Spicy" is 3 or more'),
+      max_spice: number(z.number().int().min(0).max(5)).optional(),
       exclude_allergens: allergens,
       include_closed: z.boolean().optional(),
       sort_by: z.enum(['relevance', 'rating', 'price', 'eta']).optional(),
-      limit: z.coerce.number().int().min(1).max(20).optional().describe('Restaurants to return, 5 by default'),
+      limit: number(z.number().int().min(1).max(20)).optional().describe('Restaurants to return, 5 by default'),
     },
     outputSchema: {
       city: z.string(), applied_limits: Limits, match: z.enum(['all', 'full', 'partial', 'none']), total_matching_dishes: z.number(), unavailable_dishes: z.array(z.string()).optional(),
@@ -100,7 +102,7 @@ export function createTwiggyServer(ctx: shop.Ctx) {
     description: 'Add a dish, or change its quantity. Use mode "set" for "make it two", and mode "set" with quantity 0 to remove a dish. Refuses dishes that break the user\'s diet or allergies, closed restaurants, and mixing restaurants.',
     inputSchema: {
       dish_id: z.string().describe('Such as D0001'),
-      quantity: z.coerce.number().int().min(0).max(20).optional().describe('1 by default'),
+      quantity: number(z.number().int().min(0).max(20)).optional().describe('1 by default'),
       mode: z.enum(['add', 'set']).optional().describe('"add" increases the quantity, "set" replaces it'),
       replace_cart: z.boolean().optional().describe('Empty a cart from another restaurant first. Only after the user agrees'),
       exclude_allergens: allergens,

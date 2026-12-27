@@ -6,11 +6,12 @@ import { POST as chatRoute } from '../app/api/chat/route';
 import { POST as evalToken } from '../app/api/eval/token/route';
 import { PUT as putMe } from '../app/api/me/route';
 import { DELETE as groupClose, POST as groupOpen } from '../app/api/group/route';
+import { GET as orderList } from '../app/api/orders/route';
 import { GET as groupView } from '../app/api/group/[code]/route';
 import { POST as groupJoin } from '../app/api/group/[code]/join/route';
 import { POST as groupItems } from '../app/api/group/[code]/items/route';
 import { db } from '../lib/db';
-import { split } from '../lib/split';
+import { portions, split } from '../lib/split';
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://twiggy@localhost:5432/twiggy_test';
 for (const k of ['GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'LLM_API_KEY']) delete process.env[k];
@@ -74,6 +75,21 @@ describe('MCP contract', () => {
     expect((await call('track_order')).order_id).toBe(order.order_id);
     expect((await call('cancel_order', { order_id: order.order_id })).status).toBe('CANCELLED');
   });
+
+  it('takes a number as text, and never reads "nothing" as 0', async () => {
+    const { client, call } = await connect(veg);
+    expect((await call('add_to_cart', { dish_id: 'D0001', quantity: '2', mode: 'set' })).total).toBe(686);
+    for (const quantity of [null, '', ' ', false, true, [], 'two']) {
+      for (const mode of ['set', 'add']) expect((await call('add_to_cart', { dish_id: 'D0001', quantity, mode })).error?.code, `${mode} ${JSON.stringify(quantity)}`).toBe('BAD_INPUT');
+    }
+    expect((await call('view_cart')).total).toBe(686);
+    // The same for a filter: "no limit" must not become "not spicy at all".
+    expect((await call('search_restaurants', { max_spice: null })).error?.code).toBe('BAD_INPUT');
+    expect((await call('add_to_cart', { dish_id: 'D0001', quantity: '0', mode: 'set' })).items).toEqual([]);
+    // Assistants still see a plain number, which every model provider accepts.
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === 'add_to_cart')!.inputSchema).toMatchObject({ required: ['dish_id'], properties: { quantity: { type: 'integer', minimum: 0, maximum: 20 } } });
+  });
 });
 
 describe('several dishes in one search', () => {
@@ -112,6 +128,15 @@ describe('why a search found nothing', () => {
     for (const r of dosa.restaurants) { expect(r.is_open).toBe(true); for (const d of r.matching_dishes) expect(d.name).toMatch(/Masala Dosa/); }
     expect((await call('search_restaurants', { dishes: ['pav bhaji', 'vada pav'], query: 'Spice Junction 13' })).warnings).toContain('Spice Junction 13 is closed and cannot take orders.');
     expect((await call('search_restaurants', { query: 'Spice Junction 99' })).warnings.join()).not.toMatch(/is closed/);
+    // "Dosa" and "junction" are both in here, but this is not about Dosa Junction 7, which is open.
+    for (const query of ['masala dosa from spice junction', '2 masala dosa from spice junction', 'spice junction masala dosa']) {
+      const r = await call('search_restaurants', { query, limit: 20 });
+      expect([r.match, r.warnings[0]], query).toEqual(['partial', 'Spice Junction 13 is closed and cannot take orders.']);
+      for (const d of r.restaurants.flatMap((x: Json) => x.matching_dishes)) expect(d.name).toMatch(/Masala Dosa/);
+    }
+    expect((await call('search_restaurants', { dishes: ['masala dosa', 'medu vada'], query: 'spice junction' })).warnings).toContain('Spice Junction 13 is closed and cannot take orders.');
+    for (const r of (await call('search_restaurants', { query: 'dosa from chaat junction', limit: 20 })).restaurants) expect(r.name).not.toMatch(/Dosa Junction/);
+    expect((await call('search_restaurants', { query: 'dosa junction' })).restaurants.map((r: Json) => r.name).sort()).toEqual(['Dosa Junction 7', 'Dosa Junction 97']);
     // Delhi has a closed Sweet Kitchen 39 and an open Sweet Kitchen 81. Pune has two of Desi Darbar.
     const delhi = await connect({ ...veg, city: 'Delhi' });
     expect((await delhi.call('search_restaurants', { query: 'Sweet Kitchen 39' })).warnings[0]).toMatch(/^Sweet Kitchen 39 is closed/);
@@ -398,6 +423,10 @@ describe('group orders', () => {
     const req = json(`/api/group/${code}/items`, { dish_id, change: by }); req.headers.set('cookie', cookie);
     return (await groupItems(req, at(code))).json();
   };
+  const view = async (code: string, cookie = '') => (await groupView(new Request('http://x', { headers: { cookie } }), at(code))).json();
+  const as = (t: string, method = 'GET') => new Request('http://x/api', { method, headers: { authorization: `Bearer ${t}` } });
+  const orders = async (t: string): Promise<Json[]> => (await (await orderList(as(t), {})).json()).orders;
+  const shares = (items: any[]) => split(items, 'Host').map((s) => `${s.name} ${s.amount}`);
   const start = async (profile: Json, query: string) => {
     const host = await connect(profile);
     const found = await host.call('search_restaurants', { query, limit: 1 });
@@ -446,11 +475,10 @@ describe('group orders', () => {
   it('gives the host and each friend the same shares, before and after the order', async () => {
     const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
     const [a, b] = [await join(host.code, { name: 'Asha', diet: 'nonveg' }), await join(host.code, { name: 'Ben', diet: 'nonveg' })];
-    const look = async (cookie = '') => (await groupView(new Request('http://x', { headers: { cookie } }), at(host.code))).json();
-    const shares = (items: any[]) => split(items, 'Host').map((s) => `${s.name} ${s.amount}`);
+    const look = (cookie = '') => view(host.code, cookie);
     const [own] = (await host.call('view_cart')).items, dish = a.view.menu.find((d: Json) => d.dish_id !== own.dish_id);
     await change(host.code, a.cookie, dish.dish_id); await change(host.code, b.cookie, dish.dish_id);
-    // Both friends still hold one, but only one is left in the cart.
+    // Both friends added one, but only one is left in the cart.
     const { total } = await host.call('add_to_cart', { dish_id: dish.dish_id, quantity: 1, mode: 'set' });
     const due = [`Host ${own.unit_price}`, `Asha ${dish.price}`];
     expect(total).toBe(own.unit_price + dish.price);
@@ -463,6 +491,76 @@ describe('group orders', () => {
     expect(shares(after.items)).toEqual(due);
     expect(JSON.stringify(after)).not.toMatch(/address|token|allergen/i);
     expect((await look()).items).toEqual([]); // someone who never joined
+    // The host collects the money, so the host's order card says the same.
+    const [mine] = await orders(host.token);
+    expect(mine.shares).toEqual([{ name: 'You', amount: own.unit_price }, { name: 'Asha', amount: dish.price }]);
+    expect(JSON.stringify(mine)).not.toMatch(/token|allergen|diet|member/i);
+  });
+
+  it('shows shares only for an order that friends added to', async () => {
+    const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+    await join(host.code, { name: 'Asha' }); // joins, but adds nothing
+    await host.call('place_order', { confirmation_id: (await host.call('preview_order')).confirmation_id });
+    expect((await orders(host.token)).map((o) => 'shares' in o)).toEqual([false]);
+  });
+
+  /** A cart with one dish of the host and one of `dish` from each friend. */
+  const party = async (...names: string[]) => {
+    const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+    const friends = [];
+    for (const name of names) friends.push(await join(host.code, { name, diet: 'nonveg' }));
+    const [own] = (await host.call('view_cart')).items, dish = friends[0].view.menu.find((d: Json) => d.dish_id !== own.dish_id);
+    for (const f of friends) await change(host.code, f.cookie, dish.dish_id);
+    const set = (quantity: number) => host.call('add_to_cart', { dish_id: dish.dish_id, quantity, mode: 'set' });
+    const due = async () => shares((await (await groupOpen(json('/api/group', {}, host.token), {})).json()).group.items);
+    return { ...host, friends, own, dish, set, due };
+  };
+
+  it("takes the last friend's portion when the host lowers a shared dish, and nobody can take back or pay for another's", async () => {
+    const { code, call, token: t, friends: [asha, bala], own, dish, set, due } = await party('Asha', 'Bala');
+    const [mine, price] = [`Host ${own.unit_price}`, dish.price];
+    await set(1);
+    expect((await change(code, bala.cookie, dish.dish_id, -1)).error?.code).toBe('NOT_YOURS');
+    expect(await due()).toEqual([mine, `Asha ${price}`]);
+    const chan = await join(code, { name: 'Chan', diet: 'nonveg' });
+    expect(shares((await change(code, chan.cookie, dish.dish_id)).items)).toEqual([mine, `Asha ${price}`, `Chan ${price}`]);
+    // One more for the host is the host's, and stays when the friends are taken out.
+    await call('add_to_cart', { dish_id: dish.dish_id });
+    expect(await due()).toEqual([`Host ${own.unit_price + price}`, `Asha ${price}`, `Chan ${price}`]);
+    expect((await change(code, asha.cookie, dish.dish_id, -1)).items.find((i: Json) => i.dish_id === dish.dish_id).quantity).toBe(2);
+    await groupClose(as(t, 'DELETE'), {});
+    expect((await call('view_cart')).total).toBe(own.unit_price + price);
+  });
+
+  it('stores the same portions as it shows, whatever the host does', async () => {
+    const { code, friends, dish, set, call } = await party('Asha', 'Bala', 'Chan');
+    for (const quantity of [5, 4, 3, 4, 2, 1, 3, 0, 2]) {
+      await set(quantity);
+      const stored = await sql`select m.name, p.quantity from group_picks p join group_members m on m.id = p.member_id where m.code=${code} and p.dish_id=${dish.dish_id} order by m.joined_at`;
+      const shown = (await view(code, friends[0].cookie)).items.filter((i: Json) => i.dish_id === dish.dish_id).flatMap((i: any) => portions(i, 'Host')).filter((p: Json) => p.id);
+      expect(stored.map((p) => `${p.name} ${p.quantity}`), `cart ${quantity}`).toEqual(shown.map((p: Json) => `${p.name} ${p.quantity}`));
+      if (quantity === 4) await change(code, friends[2].cookie, dish.dish_id); // an uneven split: one friend with two
+    }
+    expect((await call('view_cart')).items.find((i: Json) => i.dish_id === dish.dish_id).quantity).toBe(2);
+  });
+
+  it('keeps the host\'s next cart private, and the order open to friends after many more', async () => {
+    const { code, call, token: t, friends: [asha], dish } = await party('Asha');
+    const order = async () => (await call('place_order', { confirmation_id: (await call('preview_order')).confirmation_id })).restaurant;
+    const place = await order();
+    const [other] = await sql`select d.id, r.name from dishes d join restaurants r on r.id = d.restaurant_id where r.city='Mumbai' and r.is_open and r.id <> ${place.restaurant_id} order by d.price limit 1`;
+    for (let i = 0; i < 10; i++) { await call('add_to_cart', { dish_id: other.id }); await order(); }
+    await call('add_to_cart', { dish_id: other.id });
+    for (const cookie of ['', asha.cookie]) {
+      const seen = await view(code, cookie);
+      expect(JSON.stringify(seen)).not.toContain(other.name);
+      expect(seen).toMatchObject({ open: false, restaurant: place.name, order: { restaurant: place.name } });
+    }
+    expect(shares((await view(code, asha.cookie)).items)[1]).toBe(`Asha ${dish.price}`);
+    // A group that ended without an order shows no restaurant at all.
+    const { group } = await (await groupOpen(json('/api/group', {}, t), {})).json();
+    await groupClose(as(t, 'DELETE'), {});
+    expect(await view(group.code)).toMatchObject({ open: false, restaurant: null, order: null, items: [] });
   });
 
   // Each race runs many times, with a slightly different delay, because a wrong order only shows up now and then.

@@ -118,6 +118,13 @@ const SPELLING: Record<string, string> = {
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map((w) => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1')).map((w) => (Object.hasOwn(SPELLING, w) ? SPELLING[w] : w));
 
 type Hit = { d: Dish; r: Restaurant; eta: number; score: number };
+const isNumber = (w = '') => /^\d+$/.test(w);
+/** Where a query names this restaurant (-1: nowhere), and the word after it. A name must stand together: "masala dosa from spice junction" is not about Dosa Junction. */
+function namedAt(r: Restaurant, wanted: string[]) {
+  const title = words(r.name).filter((w) => !isNumber(w));
+  const at = wanted.findIndex((_, i) => title.every((w, k) => wanted[i + k] === w));
+  return { at, next: at < 0 ? undefined : wanted[at + title.length] };
+}
 const hasCuisine = (r: Restaurant, cuisine: string) => r.cuisine.toLowerCase().includes(cuisine.trim().toLowerCase());
 
 /** The best matches for one query, without the dishes this user must not get. */
@@ -131,8 +138,7 @@ function matches({ restaurants, dishes }: CityMenu, user: User, c: Constraints, 
     const r = restaurants.get(d.restaurant_id)!;
     const name = new Set(words(d.name));
     // "biryani" must not match every dish at "Biryani Express", so a restaurant's name counts only when it is given in full.
-    const title = words(r.name).filter((w) => !/^\d+$/.test(w));
-    const place = new Set([...words(r.cuisine), ...(title.every((w) => wanted.includes(w)) ? words(r.name) : [])]);
+    const place = new Set([...words(r.cuisine), ...(namedAt(r, wanted).at >= 0 ? words(r.name) : [])]);
     const anywhere = wanted.length ? wanted.filter((w) => name.has(w) || place.has(w)).length / wanted.length : 1;
     if (anywhere === 0) continue;
     const score = anywhere + (wanted.length && wanted.every((w) => name.has(w)) ? 1 : 0);
@@ -175,8 +181,10 @@ function matches({ restaurants, dishes }: CityMenu, user: User, c: Constraints, 
 /** The closed restaurant that a query names in full. The number may be left out when no open restaurant has the same name. */
 function closedPlace({ restaurants }: CityMenu, query: string) {
   const wanted = words(query);
-  const isNumber = (w: string) => /^\d+$/.test(w);
-  const named = [...restaurants.values()].filter((r) => words(r.name).every((w) => wanted.includes(w) || (isNumber(w) && !wanted.some(isNumber))));
+  const named = [...restaurants.values()].filter((r) => {
+    const { at, next } = namedAt(r, wanted);
+    return at >= 0 && (!isNumber(next) || words(r.name).includes(next!));
+  });
   return named.some((r) => r.is_open) ? undefined : named[0];
 }
 
@@ -454,18 +462,31 @@ export async function assertGroupOpen(tx: Tx, code: string) {
   if (!g || g.over) throw new AppError('GROUP_CLOSED', 'This group order is closed.', 409);
 }
 
-/** In a group order, a friend never holds more of a dish than the cart does, so nobody can take back what someone else added. */
+/**
+ * Keeps the saved picks equal to what portions() shows: together, friends never hold more of a dish than the cart does.
+ * When the host takes one away, the host's own portion goes first, because the host decided and a friend should not go without
+ * while the host still has one. After that it is the friend who joined last. A lost pick is deleted for good, or that friend
+ * would pay for the next portion somebody else adds.
+ */
 export async function trimPicks(tx: Tx, userId: string) {
-  await tx`update group_picks p set quantity = least(p.quantity, coalesce((select c.quantity from cart_items c where c.user_id=${userId} and c.dish_id=p.dish_id), 0))
-    from group_members m join groups g on g.code = m.code where p.member_id = m.id and g.user_id=${userId} and not g.closed`;
+  await tx`update group_picks p set quantity = greatest(least(p.quantity, x.left_over), 0) from (
+      select p.member_id, p.dish_id, (coalesce(c.quantity, 0) - sum(p.quantity) over (partition by p.dish_id order by m.joined_at, m.id) + p.quantity)::int as left_over
+      from group_picks p join group_members m on m.id = p.member_id join groups g on g.code = m.code
+        left join cart_items c on c.user_id = g.user_id and c.dish_id = p.dish_id
+      where g.user_id=${userId} and not g.closed
+    ) x where x.member_id = p.member_id and x.dish_id = p.dish_id and x.left_over < p.quantity`;
   await tx`delete from group_picks where quantity <= 0`;
 }
 
 export async function clearCart(ctx: Ctx) {
   const sql = await db();
-  await sql`delete from cart_items where user_id=${ctx.user.id}`;
-  await forgetIfEmpty(sql, ctx.user.id);
-  await trimPicks(sql, ctx.user.id);
+  await sql.begin(async (raw) => {
+    const tx = raw as unknown as Tx;
+    await tx`select 1 from carts where user_id=${ctx.user.id} for update`; // no friend can add a dish halfway
+    await tx`delete from cart_items where user_id=${ctx.user.id}`;
+    await forgetIfEmpty(tx, ctx.user.id);
+    await trimPicks(tx, ctx.user.id);
+  });
   return cartView(ctx, await currentLimits(sql, ctx), []);
 }
 
