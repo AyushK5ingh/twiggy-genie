@@ -1,0 +1,73 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  U[Genie web app] -->|chat| G[Genie agent]
+  C[Claude, Cursor, Inspector] -->|bearer token| M["/mcp"]
+  G -->|in-memory MCP client| T[Twiggy MCP server: 8 tools]
+  M --> T
+  U -->|cart, orders| R[REST API]
+  T --> S[Commerce rules]
+  R --> S
+  S --> D[(Postgres)]
+  G -.->|free tiers, in turn| L[Gemini, Groq, OpenRouter]
+  G -.->|none available| B[Basic mode rules]
+```
+
+One Next.js app and one Postgres database. The web app, the REST API and the MCP server all call the same functions in `lib/commerce.ts`, so there is one place where a rule can be right or wrong.
+
+## The main idea: the model proposes, code decides
+
+A language model can be talked into things. So nothing that matters depends on the prompt.
+
+| Rule | How code enforces it |
+|---|---|
+| Never an allergen | `add_to_cart` checks the dish's tags, and also its name in case a tag is missing. Checked again at preview and at order time. |
+| Never outside the diet | Same checks. A request can make limits stricter but never looser. |
+| "No peanuts" said in chat | Read from the user's own words by code (`statedConstraints`) and enforced for that chat. |
+| Never order without a yes | `place_order` needs a confirmation id from `preview_order`. |
+| Ask again above ₹2,000 or over budget | The first `place_order` is refused and recorded. Only a later call can succeed. |
+| Ignore planted instructions | Instruction-like sentences are removed from descriptions. More importantly, no tool accepts an address or a user id, so there is nothing for an injection to change. |
+
+## Why the confirmation id lives in code
+
+A prompt that says "always ask first" works until it does not. The id turns the promise into a check. It is:
+
+- **random**, so it cannot be guessed
+- **tied to one user and one exact cart**, through a hash of the dishes, quantities, prices and address
+- **valid for 10 minutes and used once**, with a row lock and a unique constraint, so three simultaneous calls create one order
+- **replaced by any newer preview**
+
+Genie adds one more check that other clients cannot have. The preview must be older than the user's latest message, and that message must be a clear yes. If the model calls `preview_order` and `place_order` in one go, the second call is refused with `USER_HAS_NOT_SEEN_PREVIEW`.
+
+## How the agent decides to ask or act
+
+It asks only when the request gives it nothing to search for: "something nice", or "make it two" with an empty cart. Otherwise it acts, because adding to a cart is easy to undo and the preview is a natural point to object. The step that cannot be undone, placing the order, always waits.
+
+Each turn the agent gets the profile, cart and pending preview fresh from the database, not from chat history. History sent by the browser is never trusted for anything that matters.
+
+## Data
+
+`users`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_events`, `rate_limits`. Orders store a copy of the dishes and prices, so later menu changes do not rewrite history. Tokens are random and only their SHA-256 hash is stored. Passwords use scrypt.
+
+**Delivery time** = longest preparation time in the cart + travel. Travel is straight-line distance × 1.3 at 25 km/h.
+
+**Order stages** follow from the time since the order was placed, and are saved as events when read. Serverless hosting has no long-running worker, and this gives the same answer on every server.
+
+## Choices and trade-offs
+
+- **In-memory MCP for Genie.** It uses the real MCP server and schemas without a second network call. The HTTP route is a thin layer on top and is tested with the official MCP client.
+- **Stateless MCP.** Every request carries its token, so any server instance can answer. There are no server-to-client messages.
+- **One model call per step.** Running the loop ourselves lets a different provider pick up in the middle of a task.
+- **Basic mode.** Free quotas run out. A small rule-based agent on the same tools keeps the demo usable, and it doubles as an eval baseline.
+- **Budget needs a second yes, not a hard block.** People go over budget on purpose. They should not do it by accident.
+
+## What broke, and what changed
+
+- **The first eval score was too kind.** It showed 38 of 40, but three of those passes had ordered the wrong food. Bengaluru, Delhi and Pune sell no biryani, and Genie quietly picked something else. The grader only checked diet, price and confirmation. It now checks that the cart holds what was asked for, which exposed the three failures.
+- **"Biryani" returned a dessert.** Search matched any dish at "Biryani Express". A restaurant's name now counts only when it is given in full. When a city does not sell a dish, search says so, and Genie offers the closest one and waits.
+- **Two failures were not failures.** "A dessert under 150" has no answer in Mumbai or Hyderabad, because no dessert place there is open. The grader now checks the menu before blaming the agent.
+
+## Next
+
+Maps-based travel times, OAuth for MCP clients, group carts, and a larger eval set written by someone who has not seen the code.

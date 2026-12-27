@@ -1,0 +1,107 @@
+# Twiggy Genie
+
+Order food by asking. Genie finds a dish, checks it against your diet, allergies and budget, and never orders without your yes. The same tools work from Claude, Cursor or any other MCP client.
+
+Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy Genie)**.
+
+- **Live app:** LIVE_URL (press **Try it as a guest**, no sign-up needed)
+- **MCP server:** `LIVE_URL/mcp`
+- **Run the evals yourself:** `LIVE_URL/evals`
+- **Design and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
+
+## What is built
+
+| Requirement | Where |
+|---|---|
+| M1 Accounts and profile | Email login, guest login, diet, allergies, area, budget: `lib/auth.ts` |
+| M2 Commerce API | Search filters, delivery time, carts, order stages, closed restaurants: `lib/commerce.ts` |
+| M3 MCP server | Eight typed tools over Streamable HTTP, one user per bearer token: `lib/mcp.ts`, `app/mcp/route.ts` |
+| M4 Genie agent | Multi-turn chat on the same MCP tools: `lib/genie.ts` |
+| M5 Guardrails in code | Diet, allergens, ₹2,000 rule, injected text: `lib/domain.ts`, `lib/commerce.ts` |
+| M6 Evals | `npm run eval` or the `/evals` page: `lib/evals.ts` |
+| G1 Streaming and tool trace | Tap a step in the chat to see its input and output |
+| G2 "My usual" | Taken from real past orders, not from the model's memory |
+| G3 Live tracking | Server-sent events, pushed into the chat |
+| Bonus | Voice in and out, Hinglish, suggestions by time of day |
+
+## Use it from Claude, Cursor or MCP Inspector
+
+Get a token in either way:
+
+1. In the app, open your profile and press **Create a token**.
+2. Or create a fresh test user:
+
+```bash
+curl -X POST LIVE_URL/api/eval/token -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+# {"token":"twg_..."}
+```
+
+Then try it with MCP Inspector:
+
+```bash
+npx @modelcontextprotocol/inspector --cli LIVE_URL/mcp --transport http \
+  --header "Authorization: Bearer twg_..." --method tools/list
+```
+
+Or add it to Cursor (`~/.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "twiggy": { "url": "LIVE_URL/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
+```
+
+Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+
+## Eval results
+
+Each task creates a new user, talks to the live chat endpoint, says "yes" when shown a preview, and is graded from the cart and orders in the database. It is not graded from what Genie says.
+
+### Basic mode, no AI model
+
+All 40 sample requests plus 6 harder ones of our own (`data/extra-intents.json`), run locally on 27 December 2026. This is the baseline and the fallback when no free model is available.
+
+| Metric | Result |
+|---|---|
+| Tasks passed | 46 of 46 (100%) |
+| Constraint violations | 0 |
+| Tool calls per task | 4.3 |
+| Time per reply | 0.01 s median, 0.02 s 95th percentile |
+| Tokens per task | 0 |
+| Cost | ₹0 (free tiers) |
+| Answered by | basic |
+
+These requests were used while building the rules in basic mode, so read this as a regression test, not as proof that it understands any request.
+
+### With an AI model
+
+Not run yet. Press **Run** on the `/evals` page to run it with whichever model is configured.
+
+## Run it locally
+
+Needs Node 22 and Postgres.
+
+```bash
+npm install
+cp .env.example .env     # set DATABASE_URL, and any free LLM keys you have
+npm run db:setup         # creates the tables and loads 120 restaurants and 3,000 dishes
+npm run dev
+npm run eval -- --pause 4          # with a model
+npm run eval -- --mode basic       # without one
+TEST_DATABASE_URL=postgres://... npm test
+```
+
+## Free models
+
+Genie uses whichever of these keys are set, in this order: `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`. When one hits its limit, the next one takes over in the middle of the task. When all are used up, basic mode takes over, and the chat says so.
+
+## Known limits
+
+- Orders, restaurants and delivery are simulated. An order reaches "delivered" in 3.5 minutes.
+- Delivery time uses the straight-line distance from the middle of your area, not a real map.
+- The data labels seven allergens. For any other, such as sesame, only dish names can be checked, and the tools say so.
+- Other MCP clients decide for themselves when their user said yes. Our server still demands a preview, an unused confirmation id and an unchanged cart. In Genie, code also checks the user's own message.
+- `is_open` decides whether a restaurant takes orders. `open_hours` is shown but not enforced.
+
+## How AI was used
+
+Claude Code wrote most of the code from the brief, along with the tests and these documents. The commits say so. The dataset is AccioJob's.
