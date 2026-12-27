@@ -16,13 +16,14 @@ type View = {
 export function GroupPage({ code }: { code: string }) {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState('');
+  const [offline, setOffline] = useState('');
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [diet, setDiet] = useState('veg');
   const [avoid, setAvoid] = useState<string[]>([]);
   const base = `/api/group/${encodeURIComponent(code)}`;
 
-  const load = useCallback(() => api<View>(base).then((v) => { setView(v); }).catch((e) => setError(e.message)), [base]);
+  const load = useCallback(() => api<View>(base).then((v) => { setView(v); setOffline(''); }).catch((e) => setOffline(e.message)), [base]);
   useEffect(() => { load(); const t = setInterval(() => { if (!document.hidden) load(); }, 4000); return () => clearInterval(t); }, [load]);
   const act = async (path: string, data: unknown) => {
     setBusy(true); setError('');
@@ -34,7 +35,7 @@ export function GroupPage({ code }: { code: string }) {
     <div className="group">
       <header className="top"><a className="brand" href="/">Twiggy <b>Genie</b></a></header>
       <main>
-        {!view ? <p className="hint">{error || 'Opening the group order…'}</p> : view.order ? (
+        {!view ? <p className="hint">{offline || 'Opening the group order…'}</p> : view.order ? (
           <section className="card stack">
             <h1>{view.host === 'Your friend' ? 'Your order is in' : `${view.host} placed the order`}</h1>
             <p>{view.order.restaurant}{view.order.status === 'DELIVERED' ? ' has delivered your food. Enjoy!' : view.order.status === 'CANCELLED' ? ': this order was cancelled.' : `, about ${view.order.minutes_left} minutes away.`}</p>

@@ -35,7 +35,7 @@ const DOING: Record<string, string> = {
 
 function outcome(name: string, out: Any): string {
   if (out.error) return out.error.code === 'SECOND_CONFIRMATION_REQUIRED' ? 'needs a second yes' : out.error.code.toLowerCase().replaceAll('_', ' ');
-  if (name === 'search_restaurants') return `${out.total_matching_dishes} safe dishes${out.excluded_for_safety.allergen + out.excluded_for_safety.diet ? `, ${out.excluded_for_safety.allergen + out.excluded_for_safety.diet} left out as unsafe` : ''}`;
+  if (name === 'search_restaurants') return `${out.total_matching_dishes} safe dish${out.total_matching_dishes === 1 ? '' : 'es'}${out.excluded_for_safety.allergen + out.excluded_for_safety.diet ? `, ${out.excluded_for_safety.allergen + out.excluded_for_safety.diet} left out as unsafe` : ''}`;
   if (name === 'get_menu') return `${out.dishes.length} dishes`;
   if (name === 'add_to_cart' || name === 'view_cart') {
     const n = out.items.reduce((s: number, i: Any) => s + i.quantity, 0);
@@ -58,12 +58,14 @@ function ToolStep({ part }: { part: Any }) {
 
 /** The order as Genie will place it. Built from the tool result, so it is always exact, whatever the model writes. */
 function OrderCard({ order, user }: { order: Any; user: Profile }) {
+  // Fixed when the card appears: a later profile change must not claim that this order was checked for it.
+  const [checked] = useState(() => [user.diet === 'nonveg' ? 'non-veg' : user.diet, ...user.allergens.map((a) => `no ${a.replace('_', ' ')}`)].join(', '));
   return (
     <article className="slip" aria-label="Order to confirm">
       <header><b>{order.restaurant.name}</b><span>{order.eta_minutes} min</span></header>
       <ul className="lines">{order.items.map((i: Any) => <li key={i.dish_id}><Mark type={i.veg_type} /><span className="name">{i.quantity} × {i.name}</span><span>{rupees(i.line_total)}</span></li>)}</ul>
       <div className="row total"><b>Total</b><b>{rupees(order.total)}</b></div>
-      <p className="hint">To {order.deliver_to}. Checked: {[user.diet === 'nonveg' ? 'non-veg' : user.diet, ...user.allergens.map((a) => `no ${a.replace('_', ' ')}`)].join(', ')}.</p>
+      <p className="hint">To {order.deliver_to}. Checked: {checked}.</p>
     </article>
   );
 }
@@ -157,6 +159,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
       <div className="log" aria-live="polite">
         {messages.length === 0 && (
           <div className="empty">
+            <svg className="bowl" viewBox="0 0 64 64" aria-hidden="true"><path className="steam" d="M22 29c-5-6 5-8 0-15" /><path className="steam" d="M33 29c-5-6 5-8 0-15" /><path className="steam" d="M44 29c-5-6 5-8 0-15" /><path d="M9 36h46a23 17 0 0 1-46 0Z" fill="#f4b52e" /></svg>
             <h1>{user.name !== 'Guest' ? `Hungry, ${user.name}?` : 'What are you hungry for?'}</h1>
             <p className="hint">Ask in English or Hinglish. Nothing is ordered until you say yes.</p>
             {mounted && <div className="ideas">{ideas(user).map((t) => <button key={t} onClick={() => send(t)}>{t}</button>)}</div>}
@@ -175,7 +178,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
           </Fragment>
         ))}
         {updatesAt(messages.length)}
-        {status === 'submitted' && <p className="thinking">Genie is thinking…</p>}
+        {status === 'submitted' && <p className="thinking"><i /><i /><i />Genie is thinking</p>}
         {error && <p className="error" role="alert">That didn’t go through. <button className="link" onClick={() => regenerate()}>Try again</button></p>}
         {awaitingYes && <div className="ideas">{outdated ? <button className="yes" onClick={() => send('Check out')}>See the updated order</button> : <button className="yes" onClick={() => send('Yes')}>Yes</button>}<button onClick={() => send('No, show me something else')}>Something else</button></div>}
         {awaitingYes && <Friends group={group} onGroup={onGroup} />}

@@ -9,6 +9,10 @@ Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy 
 - **Run the evals yourself:** `https://twiggy-genie-theta-six.vercel.app/evals`
 - **Design and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
+![The welcome page: a request in Hinglish becomes a checked order](docs/welcome.png)
+
+![On a phone: the order card, a friend choosing dishes from a shared link, and live tracking](docs/phone.png)
+
 ## Test logins
 
 - **Web:** press **Try it as a guest**. Every press makes a new, separate account (vegetarian, peanut allergy, Bengaluru, ₹500 budget). You can also sign up with any email. No email is sent.
@@ -39,7 +43,7 @@ Ask for a dish, then press **Order with friends** and share the link. A friend o
 - Everyone's allergies apply to the whole order, in the chat and for MCP clients too. If a dish already in the cart is unsafe for a new friend, the order is refused until it is removed.
 - Friends cannot see your address or anyone else's allergies. They can remove only what they added.
 - Only you can place the order. If a friend changes the cart after the preview, Genie has to show it again.
-- A link works for 3 hours or until you order, for up to 10 friends.
+- A link works for 3 hours or until you order, for up to 10 friends. If you go on without them, their dishes leave the cart too.
 
 ## Use it from Claude, Cursor or MCP Inspector
 
@@ -152,4 +156,14 @@ When one hits its limit, the next one takes over in the middle of the task. When
 
 ## AI usage log
 
-Claude Code wrote most of the code from the brief, along with the tests and these documents. The commits say so. The dataset is AccioJob's.
+The whole project was built on 27 December 2026 with Claude Code, and it wrote most of the code. Its commits carry a `Co-Authored-By` line.
+
+| Part | Claude Code | Ayush |
+|---|---|---|
+| Planning | Turned the brief into rules, tables and tools | Chose this project, and free models only |
+| App, MCP server, agent | Wrote the code | Used the live site and asked for changes, such as naming exactly who makes and who runs each model |
+| Tests and evals | Wrote and ran them, found the bugs listed in [ARCHITECTURE.md](ARCHITECTURE.md), and fixed them | Ran the app in a normal browser |
+| Going live | Wrote the setup steps and tested the live site | Set up GitHub, Vercel, the database and the model keys |
+| Documents | Wrote them, including this one | |
+
+The dataset is AccioJob's. The app itself uses Gemini and GPT-OSS models, listed under [Free models](#free-models).

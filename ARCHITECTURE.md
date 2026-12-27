@@ -47,7 +47,24 @@ It asks only when the request gives it nothing to search for: "something nice", 
 
 Each turn the agent gets the profile, cart and pending preview fresh from the database, not from chat history. The browser sends the chat history, so it is only used to make limits stricter. It can never loosen the profile, change the cart or confirm an order by itself.
 
-## Data
+## Data model
+
+```mermaid
+erDiagram
+  restaurants ||--o{ dishes : sells
+  users ||--o{ tokens : "logs in with"
+  users ||--o| carts : has
+  carts ||--o{ cart_items : holds
+  dishes ||--o{ cart_items : "added as"
+  users ||--o{ confirmations : previews
+  confirmations ||--o| orders : "used once by"
+  users ||--o{ orders : places
+  orders ||--o{ order_events : "moves through"
+  users ||--o{ groups : "opens a link for"
+  groups ||--o{ group_members : "friends join"
+  group_members ||--o{ group_picks : choose
+  dishes ||--o{ group_picks : "picked as"
+```
 
 `users`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_events`, `rate_limits`, and for group orders `groups`, `group_members`, `group_picks`. Orders store a copy of the dishes and prices, so later menu changes do not rewrite history. Tokens are random and only their SHA-256 hash is stored. Passwords use scrypt.
 
@@ -70,6 +87,8 @@ Each turn the agent gets the profile, cart and pending preview fresh from the da
 - **"Biryani" returned a dessert.** Search matched any dish at "Biryani Express". A restaurant's name now counts only when it is given in full. When a city does not sell a dish, search says so, and Genie offers the closest one and waits.
 - **Two failures were not failures.** "A dessert under 150" has no answer in Mumbai or Hyderabad, because the data has no dessert restaurant in either city. The grader now checks the menu before blaming the agent.
 - **An allergy was forgotten in a long chat.** Only the last 16 messages were kept, and the allergy check read the same shortened list. It now reads everything the user has said, and a test covers it.
+- **"Ok never mind" placed an order.** Any reply that began with "ok" counted as a yes. Now every word has to belong in a yes, and anything unclear is asked again. The same review found that "please don't cancel my order" cancelled it in basic mode, and that a question about a dish added it to the cart.
+- **Friends could remove the host's food.** In a group order, an old choice still counted after the host had removed that dish. The cart now sets the limit on what a friend can take back.
 - **The order doubled when a free quota ran out.** Basic mode started the request again and added a second dish. It now finishes the cart the model had already filled.
 - **Changing the cart after the preview got stuck.** The old confirmation was correctly refused, but basic mode never made a new one. It now shows the changed order and asks again.
 - **The model asked when it should have acted.** With real models, 3 of 31 evals failed because Groq answered "jain food, gluten free" with "What would you like to order?". The instructions now say that any one detail is enough, with that request as an example. Code also checks: if the request has something to search for and the model asks anyway, it is told once to search.
