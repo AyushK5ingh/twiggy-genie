@@ -98,6 +98,77 @@ describe('several dishes in one search', () => {
   });
 });
 
+describe('why a search found nothing', () => {
+  const cheapest = async (where: string) => (await sql.unsafe(`select min(d.price)::int as n from dishes d join restaurants r on r.id=d.restaurant_id where r.city='Mumbai' and r.is_open and ${where}`))[0].n as number;
+
+  it('says that a restaurant is closed, and looks for the dish elsewhere', async () => {
+    const { call } = await connect(veg);
+    for (const query of ['Spice Junction 13', 'spice junction']) {
+      expect(await call('search_restaurants', { query })).toMatchObject({ match: 'none', restaurants: [], closed_restaurants_hidden: true, warnings: ['Spice Junction 13 is closed and cannot take orders.'] });
+    }
+    const dosa = await call('search_restaurants', { query: 'masala dosa from Spice Junction 13', limit: 20 });
+    expect(dosa.match).toBe('partial');
+    expect(dosa.warnings[0]).toBe('Spice Junction 13 is closed and cannot take orders.');
+    for (const r of dosa.restaurants) { expect(r.is_open).toBe(true); for (const d of r.matching_dishes) expect(d.name).toMatch(/Masala Dosa/); }
+    expect((await call('search_restaurants', { dishes: ['pav bhaji', 'vada pav'], query: 'Spice Junction 13' })).warnings).toContain('Spice Junction 13 is closed and cannot take orders.');
+    expect((await call('search_restaurants', { query: 'Spice Junction 99' })).warnings.join()).not.toMatch(/is closed/);
+    // Delhi has a closed Sweet Kitchen 39 and an open Sweet Kitchen 81. Pune has two of Desi Darbar.
+    const delhi = await connect({ ...veg, city: 'Delhi' });
+    expect((await delhi.call('search_restaurants', { query: 'Sweet Kitchen 39' })).warnings[0]).toMatch(/^Sweet Kitchen 39 is closed/);
+    for (const query of ['Sweet Kitchen 81', 'sweet kitchen']) expect(await delhi.call('search_restaurants', { query })).toMatchObject({ match: 'full', warnings: [] });
+    // Only one restaurant in Chennai sells this, and it is closed.
+    const chennai = await connect({ ...veg, city: 'Chennai' });
+    expect((await chennai.call('search_restaurants', { query: 'dal makhani' })).warnings).toEqual(['The only safe match in Chennai is at a closed restaurant: Tadka Junction 78.']);
+  });
+
+  it('gives the lowest price or the shortest time that is safe for this user', async () => {
+    const { call } = await connect(veg);
+    const noodles = await call('search_restaurants', { query: 'veg hakka noodles', max_price: 100 });
+    expect(noodles).toMatchObject({ match: 'none', total_matching_dishes: 0 });
+    expect(noodles.warnings).toEqual([expect.stringMatching(/^The cheapest safe match is Veg Hakka Noodles.* at ₹228 .*over the limit of ₹100 per dish\.$/)]);
+    const slow = await call('search_restaurants', { query: 'masala dosa', max_eta_minutes: 5 });
+    const [first] = (await call('search_restaurants', { query: 'masala dosa', sort_by: 'eta' })).restaurants[0].matching_dishes;
+    expect(slow.warnings).toEqual([expect.stringContaining(`The fastest safe match is ${first.name} from`)]);
+    expect(slow.warnings[0]).toContain(`about ${first.eta_minutes} minutes. That is over the limit of 5 minutes.`);
+    const both = await call('search_restaurants', { query: 'masala dosa', max_price: 50, max_eta_minutes: 5 });
+    expect(both.warnings).toEqual([expect.stringContaining('over the limit of ₹50 per dish and 5 minutes.')]);
+    expect((await call('search_restaurants', { max_price: 10 })).warnings).toEqual([expect.stringMatching(/^The cheapest safe match is/)]);
+    expect((await call('search_restaurants', { dishes: ['hakka noodles', 'manchurian'], max_price: 100 })).warnings.join(' ')).toMatch(/Hakka Noodles.*at ₹\d+.*Manchurian.*at ₹\d+/);
+  });
+
+  it('never names a dish that this user must not have', async () => {
+    // For a Jain with these allergies the cheapest dish is not the cheapest of all.
+    const all = await cheapest('true');
+    const jain = await cheapest(`d.jain_friendly and not d.allergens ?| array['gluten','dairy'] and d.name !~* 'paneer|butter|cream'`);
+    expect(jain).toBeGreaterThan(all);
+    const { call } = await connect({ diet: 'jain', allergens: ['gluten', 'dairy'], city: 'Mumbai' });
+    expect((await call('search_restaurants', { max_price: 10 })).warnings[0]).toContain(`at ₹${jain} `);
+    const prawns = await connect({ diet: 'nonveg', allergens: ['shellfish'], city: 'Mumbai' });
+    const r = await prawns.call('search_restaurants', { query: 'prawn curry', max_price: 100 });
+    expect([r.match, r.warnings.join()]).toEqual(['none', expect.not.stringMatching(/₹|safe match/)]);
+    // The same for an allergy that is only mentioned now.
+    const said = await (await connect(veg)).call('search_restaurants', { query: 'veg hakka noodles', max_price: 100, exclude_allergens: ['gluten'] });
+    expect(said.warnings.join()).not.toMatch(/safe match/);
+  });
+
+  it('understands common spellings', async () => {
+    const { call } = await connect({ ...veg, city: 'Mumbai' });
+    for (const [query, name] of [['biriyani', /Biryani/], ['briyani', /Biryani/], ['panner', /Paneer/], ['dhosa', /Dosa/]] as const) {
+      const r = await call('search_restaurants', { query, limit: 20 });
+      expect(r.match, query).toBe('full');
+      for (const d of r.restaurants.flatMap((x: Json) => x.matching_dishes)) expect(d.name).toMatch(name);
+    }
+  });
+
+  it('says that the city does not have a cuisine', async () => {
+    const { call } = await connect(veg);
+    for (const query of [undefined, 'pasta']) {
+      expect(await call('search_restaurants', { cuisine: 'Italian', query })).toMatchObject({ match: 'none', restaurants: [], warnings: ['No restaurant in Bengaluru serves "Italian".'] });
+    }
+    expect(await call('search_restaurants', { cuisine: 'chinese' })).toMatchObject({ match: 'all', warnings: [] });
+  });
+});
+
 describe('confirmation', () => {
   it('never places an order without a valid confirmation id', async () => {
     const { call } = await connect(veg);

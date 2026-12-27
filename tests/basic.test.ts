@@ -325,4 +325,42 @@ describe('basic mode', () => {
     expect(await c.cart()).toMatch(/^4 veg/);
     expect(Number(said.match(/Total ₹([\d,]+)/)![1].replace(',', ''))).toBeLessThanOrEqual(1500);
   });
+  it('says that a restaurant is closed, and offers the same dish elsewhere', async () => {
+    const c = await chat();
+    expect(await c.say('order masala dosa from Spice Junction 13')).toMatch(/^Spice Junction 13 is closed and cannot take orders\. .*\*\*Masala Dosa.*Would you like that instead\?$/);
+    expect(await c.cart()).toBe('');
+    await c.say('yes');
+    expect(await c.cart()).toMatch(/^1 masala dosa/);
+    expect(await c.order()).toBeNull();
+    expect(await (await chat()).say('something from Spice Junction 13')).toMatch(/^Spice Junction 13 is closed.*\?$/);
+    expect(await (await chat()).say('2 pav bhaji and 1 vada pav from Spice Junction 13')).toMatch(/^Spice Junction 13 is closed/);
+  });
+  it('says that only the price, the time or the city is in the way', async () => {
+    expect(await (await chat()).say('veg hakka noodles under 100')).toMatch(/^The cheapest safe match is Veg Hakka Noodles.* at ₹228 .*over the limit of ₹100 per dish\./);
+    expect(await (await chat()).say('masala dosa in 10 minutes')).toMatch(/^The fastest safe match is .*Dosa.*over the limit of 10 minutes\./);
+    expect(await (await chat()).say('something under 50')).toMatch(/^The cheapest safe match is .*over the limit of ₹50 per dish\./);
+    expect(await (await chat({ city: 'Mumbai' })).say('any dessert')).toMatch(/^No restaurant in Mumbai serves "Desserts"\./);
+    // An allergy is still the reason when there is no safe one at any price.
+    expect(await (await chat({ diet: 'nonveg', allergens: ['shellfish'], city: 'Mumbai' })).say('prawn curry')).toMatch(/Prawn Curry.*contains shellfish/);
+  });
+  it('answers "is X open?" from the restaurant, and leaves the cart alone', async () => {
+    const c = await chat();
+    const closed = /^\*\*Spice Junction 13\*\* is closed and cannot take orders\. Its listed hours are 10:00 to 23:00\./;
+    for (const t of ['is Spice Junction 13 open?', 'hey is spice junction open rn', 'spice junction 13 khula hai kya', 'can u check if spice junction 13 is open', 'why is Spice Junction 13 closed??']) expect(await c.say(t), t).toMatch(closed);
+    expect(await c.say('is Dosa Junction 7 open?')).toBe('**Dosa Junction 7** is open. Its listed hours are 10:00 to 23:00.');
+    expect(await c.say('is dosa junction open')).toMatch(/Dosa Junction 7\*\* is open.*Dosa Junction 97\*\* is open/s);
+    expect(await c.say('is dominos open?')).toBe("I couldn't find **Dominos** in Bengaluru.");
+    expect(await c.say('is anything open?')).not.toMatch(/couldn't find/);
+    expect(await c.cart()).toBe('');
+    await c.say('masala dosa');
+    const before = await c.cart();
+    expect(await c.say('is it open?')).toMatch(/^\*\*Chaat Hub 1\*\* is open.*still waiting/s);
+    expect(await c.say('is Spice Junction 13 open?')).toMatch(closed);
+    expect(await c.cart()).toBe(before);
+    expect(await c.order()).toBeNull();
+    // A Jain can eat nothing at these two. The closed one must not be called open.
+    const jain = await chat({ diet: 'jain' });
+    expect(await jain.say('is Spice Junction 13 open?')).toBe('Spice Junction 13 is closed and cannot take orders.');
+    expect(await (await chat({ diet: 'jain', city: 'Hyderabad' })).say('is Royal Corner 4 open?')).toBe('**Royal Corner 4** is open, but it has nothing that fits your diet and allergies.');
+  });
 });

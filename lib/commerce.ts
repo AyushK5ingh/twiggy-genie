@@ -96,9 +96,15 @@ export type SearchInput = {
 };
 
 const STOP = new Set('a an the for of with and or to in on me my i want get order some something please food dish dishes from under near two one plate plates'.split(' '));
-const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map((w) => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1'));
+/** Common other spellings of words on our menus. */
+const SPELLING: Record<string, string> = {
+  biriyani: 'biryani', briyani: 'biryani', biriani: 'biryani', biryni: 'biryani', birani: 'biryani', panner: 'paneer', panir: 'paneer', paner: 'paneer', dhosa: 'dosa', dosai: 'dosa', idly: 'idli', wada: 'vada',
+  daal: 'dal', dhal: 'dal', chili: 'chilli', chilly: 'chilli', poori: 'puri', parantha: 'paratha', kadhai: 'kadai', karahi: 'kadai', khichri: 'khichdi', jamoon: 'jamun', sambhar: 'sambar', szechuan: 'schezwan', noodel: 'noodle',
+};
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map((w) => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1')).map((w) => (Object.hasOwn(SPELLING, w) ? SPELLING[w] : w));
 
 type Hit = { d: Dish; r: Restaurant; eta: number; score: number };
+const hasCuisine = (r: Restaurant, cuisine: string) => r.cuisine.toLowerCase().includes(cuisine.trim().toLowerCase());
 
 /** The best matches for one query, without the dishes this user must not get. */
 function matches({ restaurants, dishes }: CityMenu, user: User, c: Constraints, f: SearchInput, query = '') {
@@ -116,7 +122,7 @@ function matches({ restaurants, dishes }: CityMenu, user: User, c: Constraints, 
     const anywhere = wanted.length ? wanted.filter((w) => name.has(w) || place.has(w)).length / wanted.length : 1;
     if (anywhere === 0) continue;
     const score = anywhere + (wanted.length && wanted.every((w) => name.has(w)) ? 1 : 0);
-    if (f.cuisine && !r.cuisine.toLowerCase().includes(f.cuisine.trim().toLowerCase())) continue;
+    if (f.cuisine && !hasCuisine(r, f.cuisine)) continue;
     const eta = d.prep_minutes + travelMinutes(r, user);
     if (f.veg_only && d.veg_type !== 'veg') continue;
     if (f.nonveg_only && d.veg_type !== 'nonveg') continue;
@@ -149,7 +155,37 @@ function matches({ restaurants, dishes }: CityMenu, user: User, c: Constraints, 
 
   const grouped = new Map<string, Hit[]>();
   for (const h of safe) grouped.set(h.r.id, [...(grouped.get(h.r.id) ?? []), h]);
-  return { match: (!wanted.length ? 'all' : best >= 1 ? 'full' : hits.length ? 'partial' : 'none') as 'all' | 'full' | 'partial' | 'none', safe, grouped, excluded, closed };
+  return { match: (!hits.length ? 'none' : !wanted.length ? 'all' : best >= 1 ? 'full' : 'partial') as 'all' | 'full' | 'partial' | 'none', safe, grouped, excluded, closed };
+}
+
+/** The closed restaurant that a query names in full. The number may be left out when no open restaurant has the same name. */
+function closedPlace({ restaurants }: CityMenu, query: string) {
+  const wanted = words(query);
+  const isNumber = (w: string) => /^\d+$/.test(w);
+  const named = [...restaurants.values()].filter((r) => words(r.name).every((w) => wanted.includes(w) || (isNumber(w) && !wanted.some(isNumber))));
+  return named.some((r) => r.is_open) ? undefined : named[0];
+}
+
+/** Why nothing fits, when one thing is in the way. Only `safe` dishes are named here, never one that this user must not have. */
+function whyNothing(menu: CityMenu, user: User, c: Constraints, f: SearchInput, query: string): string[] {
+  const place = closedPlace(menu, query);
+  if (place) return [`${place.name} is closed and cannot take orders.`];
+  if (f.cuisine && ![...menu.restaurants.values()].some((r) => hasCuisine(r, f.cuisine!))) return [`No restaurant in ${user.city} serves "${f.cuisine.trim()}".`];
+  const without = (change: SearchInput) => {
+    const found = matches(menu, user, c, { ...f, ...change }, query);
+    return found.match === 'partial' ? [] : found.safe;
+  };
+  const { max_price: price, max_eta_minutes: minutes } = f;
+  const best = (kind: string, change: SearchInput, limit: string) => without(change).slice(0, 1)
+    .map(({ d, r, eta }) => `The ${kind} is ${d.name} from ${r.name}, at ₹${d.price} and about ${eta} minutes. That is over the limit of ${limit}.`);
+  const why = [
+    ...(price != null ? best(`cheapest safe match${minutes != null ? ` within ${minutes} minutes` : ''}`, { max_price: undefined, sort_by: 'price' }, `₹${price} per dish`) : []),
+    ...(minutes != null ? best(`fastest safe match${price != null ? ` for up to ₹${price}` : ''}`, { max_eta_minutes: undefined, sort_by: 'eta' }, `${minutes} minutes`) : []),
+  ];
+  if (why.length) return why;
+  if (price != null && minutes != null) return best('cheapest safe match', { max_price: undefined, max_eta_minutes: undefined, sort_by: 'price' }, `₹${price} per dish and ${minutes} minutes`);
+  const shut = new Set(without({ include_closed: true }).map((h) => h.r.name));
+  return shut.size ? [`The only safe match in ${user.city} is at a closed restaurant: ${[...shut].join(', ')}.`] : [];
 }
 
 const restaurantView = (user: User, r: Restaurant, list: Hit[]) => ({
@@ -166,7 +202,12 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
   if (asked.length > 1) return searchTogether(ctx, menu, c, f, asked, limit);
 
   const query = [asked[0], f.query].filter(Boolean).join(' ');
-  const { match, safe, grouped, excluded, closed } = matches(menu, ctx.user, c, f, query);
+  // "Masala dosa from Spice Junction 13" is closed there, so look for the masala dosa elsewhere, as a partial match.
+  const place = f.include_closed ? undefined : closedPlace(menu, query);
+  const rest = place && words(query).filter((w) => !words(place.name).includes(w)).join(' ');
+  const { safe, grouped, excluded, closed, ...found } = matches(menu, ctx.user, c, f, rest || query);
+  const match = rest && found.match === 'full' ? 'partial' : found.match;
+  const why = match === 'partial' || !safe.length ? whyNothing(menu, ctx.user, c, f, query) : [];
   return {
     city: ctx.user.city,
     applied_limits: { diet: c.diet, allergens: c.allergens },
@@ -174,9 +215,11 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
     total_matching_dishes: safe.length,
     restaurants: [...grouped.values()].slice(0, limit).map((list) => restaurantView(ctx.user, list[0].r, list.slice(0, 4))),
     excluded_for_safety: excluded,
-    closed_restaurants_hidden: closed > 0,
+    closed_restaurants_hidden: closed > 0 || Boolean(place),
     warnings: [
-      ...(match === 'partial' || match === 'none' ? [`Nothing in ${ctx.user.city} fully matches "${query}" with these filters.${match === 'partial' ? ' These are only partial matches, so ask the user before adding one.' : ''}`] : []),
+      ...why,
+      ...(!why.length && (match === 'partial' || match === 'none') ? [`Nothing in ${ctx.user.city} ${query ? `fully matches "${query}"` : 'fits'} with these filters.`] : []),
+      ...(match === 'partial' ? ['These are only partial matches, so ask the user before adding one.'] : []),
       ...(f.exclude_allergens?.length ? await cartConflicts(ctx, f.exclude_allergens) : []),
       ...limitNotes(c),
     ],
@@ -188,7 +231,10 @@ async function searchTogether(ctx: Ctx, menu: CityMenu, c: Limits, f: SearchInpu
   // "Veg biryani" may be any biryani without meat, and "nonveg biryani" any with it.
   const found = asked.map((name) => {
     const [, kind, dish] = name.match(/^(veg|non[ -]?veg)\s+(.+)$/i) ?? [];
-    return { name, ...matches(menu, ctx.user, c, { ...f, veg_only: f.veg_only || kind?.toLowerCase() === 'veg', nonveg_only: /^non/i.test(kind ?? '') }, [dish ?? name, f.query].filter(Boolean).join(' ')) };
+    const own = { ...f, veg_only: f.veg_only || kind?.toLowerCase() === 'veg', nonveg_only: /^non/i.test(kind ?? '') };
+    const query = [dish ?? name, f.query].filter(Boolean).join(' ');
+    const hits = matches(menu, ctx.user, c, own, query);
+    return { name, ...hits, why: hits.match === 'full' && hits.safe.length ? [] : whyNothing(menu, ctx.user, c, own, query) };
   });
   const sold = found.filter((x) => x.match === 'full' && x.safe.length);
   const places = [...new Map(sold.flatMap((x) => x.safe.map((h) => [h.r.id, h.r] as const))).values()].map((r) => {
@@ -220,6 +266,7 @@ async function searchTogether(ctx: Ctx, menu: CityMenu, c: Limits, f: SearchInpu
     warnings: [
       ...(unsold.length ? [`No open restaurant in ${ctx.user.city} sells ${quoted(unsold.map((x) => x.name))} with these filters.`] : []),
       ...(unsafe.length ? [`${quoted(unsafe.map((x) => x.name))} is not safe for this user.`] : []),
+      ...new Set(found.flatMap((x) => x.why)),
       ...(!all && sold.length > 1 ? [`No single restaurant sells ${quoted(sold.map((x) => x.name))} together. See missing_dishes, and tell the user what is left out.`] : []),
       ...(f.exclude_allergens?.length ? await cartConflicts(ctx, f.exclude_allergens) : []),
       ...limitNotes(c),
