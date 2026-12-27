@@ -54,6 +54,17 @@ async function preview(call: Call): Promise<string> {
 
 const STALE = ['CART_CHANGED', 'CART_UNSAFE', 'CONFIRMATION_EXPIRED', 'CONFIRMATION_REPLACED'];
 
+const wantsAMeal = (text: string) => {
+  const stated = statedConstraints([text]);
+  return /\b(lunch|dinner|breakfast|meal|food|khana)\b/i.test(text) && Boolean(parseRequest(text).max_price || stated.diet || stated.allergens?.length || /\bjain\b/i.test(text));
+};
+
+/** True when a request gives us something to search for, so no question is needed. */
+export function hasDetail(text: string) {
+  const f = parseRequest(text);
+  return Boolean(f.query || f.cuisine || f.min_spice || f.max_spice || wantsAMeal(text) || /from [A-Z][\w' ]+? \d{1,3}\b/.test(text));
+}
+
 export async function basicReply(history: History, call: Call): Promise<string> {
   const text = history.at(-1)!.text.trim();
   const lastReply = history.slice(0, -1).findLast((m) => m.role === 'assistant')?.text ?? '';
@@ -102,9 +113,9 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   const f = parseRequest(text);
   const swap = /\b(swap|instead|replace|change)\b/.test(t) && last;
   const stated = statedConstraints([text]);
-  const wantsMeal = /\b(lunch|dinner|breakfast|meal|food|khana)\b/.test(t) && (f.max_price || stated.diet || stated.allergens?.length || /\bjain\b/.test(t));
+  const wantsMeal = wantsAMeal(text);
   const named = text.match(/from ([A-Z][\w' ]+? \d{1,3})\b/)?.[1];
-  if (!f.query && !f.cuisine && !f.min_spice && !f.max_spice && !wantsMeal && !named && !swap) {
+  if (!hasDetail(text) && !swap) {
     if (last && /\bcheck ?out\b/.test(t)) return preview(call);
     return lastReply.includes('?') && last ? 'Reply **yes** to place the order, or tell me what to change.' : 'What are you in the mood for? You can name a dish, a cuisine, or a budget, such as "paneer biryani under ₹300".';
   }
