@@ -36,18 +36,23 @@ export const soundsLikeOrdering = (reply: string) => {
 // ------------------------------------------------------------ the user's words
 
 /** At least one of these has to be there. "Place" and "order" count only as something to do: "place it", not "nice place". */
-const GO = new RegExp(`(?:^| )(?:yes|sure|confirm|confirmed|proceed|perfect|great|done|theek|bilkul|absolutely|definitely|final|ok|okay|alright|krdo|kardo|go ahead|do it|send it|book it|all good|sounds good|looks good|(?:that|this) works
-|kar (?:do|dijiye|dijiyega|den|dena|dein)|laga (?:do|dijiye)|mangwa (?:lo|do|dijiye)|bhej (?:do|dijiye)|place (?:it|this|that|now|karo|kar|the|my|order)|order (?:it|this|that|now|karo|krdo|kar|laga|bhej|mangwa)|(?:now|done|chalo) order)(?= |$)`.replace(/\n/g, ''));
+const GO = new RegExp(`(?:^| )(?:yes|sure|confirm|confirmed|proceed|perfect|done|theek|bilkul|absolutely|definitely|final|ok|okay|alright|krdo|kardo|go ahead|do it|send it|book it|all good|sounds good|looks good|(?:that|this) works
+|kar (?:do|de|dijiye|dijiyega|den|dena|dein)|laga (?:do|dijiye)|mangwa (?:lo|do|dijiye)|bhej (?:do|dijiye)|place (?:it|this|that|now|karo|kar|the|my|order)|order (?:it|this|that|now|karo|krdo|kar|laga|bhej|mangwa)|(?:now|done|chalo|please) order|order please)(?= |$)`.replace(/\n/g, ''));
 /** Words that ask for the order itself. "Ok", "great" and "done" also end a chat, so next to a thank-you or a refused dish they are not enough. */
 const STRONG = /\b(?:yes|confirm|proceed|go ahead|do it|send it|book it|place|order|(?:kar|laga|bhej) (?:do|dijiye)|mangwa|krdo|kardo|bhejo|bhejdo|absolutely|definitely|bilkul)\b/;
 const FILLER = new Set(('yes sure confirm confirmed proceed place perfect great done theek bilkul absolutely definitely final ok okay go ahead do it order sounds looks works good kar krdo kardo karo de dena den dein dijiye dijiyega lo laga hai ji chalo wahi '
-  + 'bhej bhejo bhejdo mangwa mangwao now its everything correct book send guys yaar arre the my this that thats is right all alright fine ab sahi please thanks thank you and i im am want with anyway genie bhai nice cool sir boss bro bhaiya man just jaldi asap quickly fast continue oh already to for me hungry hurry alright take').split(' '));
+  + 'bhej bhejo bhejdo mangwa mangwao now its everything correct book send guys yaar arre the my this that thats is right all alright fine ab sahi please thanks thank you and i im am want with anyway genie bhai nice cool sir boss bro bhaiya man just jaldi asap quickly fast continue oh then already to for me hurry alright take ekdum chalega beta uncle aunty didi dost dear jee').split(' '));
 /** Other ways to write the words above. */
 const SAME: [RegExp, string][] = [
-  [/[👍👌✅]\p{Emoji_Modifier}?/gu, ' yes '], [/[😊🙂😀😁😄😃🙏❤🔥😋🤤👏🎉😍🥰✨]\p{Emoji_Modifier}?\uFE0F?/gu, ' '], [/हाँ|हां|हा(?=\s|$)/g, ' yes '], [/जी/g, ' ji '], [/ठीक है/g, ' theek hai '], [/कर (?:दो|दीजिए)/g, ' kar do '],
-  [/['’]/g, ''], [/\b(?:ye+s+|yep|yeah+|yea|yup+|ya|y|haa+n+|haan?|han|ha|haanji)\b/g, 'yes'], [/\b(?:ok+|kk?|oke+y?|okie)\b/g, 'ok'], [/\bkr\b/g, 'kar'], [/\blets (?:do it|go|order(?: it)?)\b/g, 'go ahead'], [/\bof course\b/g, 'yes'], [/\b(?:thank u|ty|tysm)\b/g, 'thanks'], [/(?<=\S) ?[-–—:;()]+(?= |\w|$)/g, ' '], [/\bthik\b/g, 'theek'], [/\b(?:h|hain)\b/g, 'hai'], [/\b(?:pls|plz)\b/g, 'please'], [/\bgo for it\b/g, 'go ahead'], [/\bthx\b/g, 'thanks'], [/\b(?:can|could) you (?:please )?(?=(?:place|order|confirm|book|send) )/g, ''], [/(?<=\w ?,? )why not$/g, ''], [/\b(do|dijiye|karo|kardo|krdo|lo) na\b/g, '$1'], [/\bi(?:ll| will) take (?:it|this)\b/g, 'order it'], [/\b(?:id|i would) like to order (?:it|this)\b/g, 'order it'], [/\b(?:looks|sounds) (?:good|great|perfect) to me\b/g, 'looks good'], [/\bcheck ?out(?: now)?$/g, 'place order'],
+  [/[👍👌✅]\p{Emoji_Modifier}?/gu, ' yes '], [/[😊🙂😀😁😄😃🙏❤🔥😋🤤👏🎉😍🥰✨]\p{Emoji_Modifier}?\uFE0F?/gu, ' '], [/हाँ|हां|हा(?=\s|$)/g, ' yes '], [/जी/g, ' ji '], [/ठीक है/g, ' theek hai '], [/कर (?:दो|दीजिए)/g, ' kar do '], [/ऑर्डर|आर्डर/g, ' order '], [/भेज (?:दो|दीजिए)/g, ' bhej do '], [/लगा (?:दो|दीजिए)/g, ' laga do '],
+  [/['’]/g, ''], [/\b(?:ye+s+|yep|yeah+|yea|yup+|ya|y|haa+n+|haan?|han|ha|haanji)\b/g, 'yes'], [/\b(?:ok+|kk?|oke+y?|okie)\b/g, 'ok'], [/\bkr\b/g, 'kar'], [/\blets (?:do it|go|order(?: it)?)\b/g, 'go ahead'], [/\bof course\b/g, 'yes'], [/\b(?:thank u|ty|tysm)\b/g, 'thanks'], [/(?<=\S) ?[-–—:;()]+(?= |\w|$)/g, ' '], [/\bthik\b/g, 'theek'], [/\b(?:h|hain)\b/g, 'hai'], [/\b(?:pl+[sz]+|kindly)\b/g, 'please'], [/\b(?:ordr|oder|ordar|odr)\b/g, 'order'], [/\b(?:go for it|fire away)\b/g, 'go ahead'], [/\bsend it through\b/g, 'send it'], [/\bhit (?:that|the) button\b/g, 'place it'], [/\b(place|order|confirm|send) the same\b(?! again)/g, '$1 it'], [/^\W*please do\W*$/g, 'yes'], [/\bthx\b/g, 'thanks'], [/\b(?:can|could) you (?:please )?(?=(?:place|order|confirm|book|send) )/g, ''], [/(?<=\w ?,? )why not$/g, ''], [/\b(do|dijiye|karo|kardo|krdo|lo) na\b/g, '$1'], [/\bi(?:ll| will) take (?:it|this)\b/g, 'order it'], [/\b(?:id|i would) like to order (?:it|this)\b/g, 'order it'], [/\b(?:looks|sounds) (?:good|great|perfect) to me\b/g, 'looks good'], [/\bcheck ?out(?: now)?$/g, 'place order'],
 ];
-const plain = (text: string) => SAME.reduce((t, [re, to]) => t.replace(re, to), text.toLowerCase()).replace(/\s+/g, ' ').trim();
+/** Small talk that people put around a yes. It is left out before the rest is read, so on its own it is no yes. */
+const SMALL_TALK = new RegExp(`\\b(?:${[
+  '(?:(?:i ?a?m|we ?a?re|were) )?(?:so |very |really |just )*(?:starving|hungry|famished)(?: (?:here|now|yaar))?', '(?:(?:bahut|bohot|bht|badi|zor (?:ki|se)) )*(?:bhook|bhuk|bhukh) (?:lagi|lag rahi) (?:hai|h)', 'god bless(?: you)?', 'omg',
+  '(?:(?:thats|its|this is) )?exactly (?:what|how) (?:i|we) (?:wanted|want|needed|need|asked for)', '(?:no|without)(?: more| other| any)? changes(?: needed| required)?', 'nothing else (?:is )?(?:needed|required)', 'everything (?:is|looks) (?:correct|right|good|fine|perfect)(?: to me)?', '(?:so|very) much', 'you (?:may|can)(?: now)?(?= (?:place|order|confirm|go|send|book))',
+].join('|')})\\b`, 'g');
+const plain = (text: string) => SAME.reduce((t, [re, to]) => t.replace(re, to), text.toLowerCase()).replace(SMALL_TALK, ' ').replace(/\s+/g, ' ').replace(/^[ ,.!]+/, '').trim();
 /** "Nothing else", "ok leave it", "bas itna hi": the answer to a side question. What follows is the answer to the order. */
 const NOTHING_ELSE = /^(?:(?:no|ok|yes|theek hai|nah|nahi|koi baat nahi|koi na)[ ,.!]+)*(?:(?:i )?(?:dont|do not|no) (?:want|need)(?: for)? anything else|nothing else|(?:ok )?(?:leave|forget) (?:it|that)(?: then)?|koi na|koi baat nahi|never ?mind(?: that| then)?|thats (?:all|it)|bas(?: (?:itna|yahi|ye))?(?: hi)?|(?:kuch )?aur (?:kuch )?nahi(?: chahiye)?)[ ,.!]+(.+)$/;
 
@@ -79,6 +84,13 @@ export function agreesTo(said: string, cart: Cart): boolean {
   const shown = said.replace(new RegExp(`(?:\\bfor |₹|\\brs\\.? ?)?(?<!\\d)${cart.total}(?!\\d)(?: (?:is|works)(?: (?:fine|ok|okay|good))?)?`, 'i'), ' ').replace(cart.items.length === 2 ? /\bboth\b/i : /(?!)/, ' ');
   if (shown !== said && !/[a-z]/i.test(shown)) return false; // "300" alone
   if (shown !== said) return agreesTo(shown, { ...cart, total: -1 });
+  // "Confirmed, 1 jeera rice and 2 dal tadka": they read the whole order back, with every number right.
+  let read = said.toLowerCase();
+  const all = cart.items.length > 1 && cart.items.every((i) => {
+    const next = read.replace(new RegExp(`(?<![\\w-])${i.quantity} ?(?:x |plates? (?:of )?)?${baseName(i.name).toLowerCase()}s?\\b(?:\\s*(?:,|and|aur|&|\\+))?`), ' ');
+    return next !== read && (read = next, true);
+  });
+  if (all) return !/\d/.test(read) && isAffirmative(read);
   if (isAffirmative(said)) return true;
   // "OK, without naan. Order it", after hearing that there is no naan. The dish must not be in the cart, and "no onion" is a wish.
   const text = said.replace(/\b(?:without|no|skip|forget|leave) (?:the )?([a-z]+(?: [a-z]+)?)(?: only| then| hi)?(?=[.,!]|$)/gi, (all, dish: string) => (isDish(dish) && !cart.items.some((i) => dish.toLowerCase().split(' ').some((w) => i.name.toLowerCase().includes(w))) ? '' : all));

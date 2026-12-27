@@ -1,5 +1,5 @@
 /**
- * Runs the sample intents end to end over HTTP and grades them from the resulting cart and orders,
+ * Runs the sample intents, and tasks of several messages, end to end over HTTP and grades them from the resulting cart and orders,
  * not from what the agent claims. Used by `npm run eval` and by the /evals page.
  */
 import { modelLabel } from './model-label';
@@ -19,7 +19,8 @@ export type Result = {
 };
 type Json = Record<string, any>;
 
-export async function runIntent(base: string, intent: Intent, mode: 'auto' | 'basic' = 'auto'): Promise<Result> {
+/** A new user on `base`, and the ways to talk to it: messages to Genie, and tools to look at the cart and the orders. */
+async function start(base: string, task: { id: number; text: string; profile: Intent['profile'] }, mode: 'auto' | 'basic') {
   const post = async (path: string, data: unknown, token?: string): Promise<Json> => {
     const res = await fetch(base + path, {
       method: 'POST', body: JSON.stringify(data), credentials: 'omit',
@@ -29,14 +30,14 @@ export async function runIntent(base: string, intent: Intent, mode: 'auto' | 'ba
     if (!res.ok) throw new Error(out.error?.message ?? `HTTP ${res.status}`);
     return out;
   };
-  const { token } = await post('/api/eval/token', intent.profile);
+  const { token } = await post('/api/eval/token', task.profile);
   const tool = async (name: string, args: Json = {}): Promise<Json> => {
     const r = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, token);
     return r.result.structuredContent ?? JSON.parse(r.result.content[0].text);
   };
 
   const messages: Json[] = [];
-  const out: Result = { id: intent.id, text: intent.text, passed: false, failures: [], violations: [], turns: [], toolCalls: 0, ms: 0, tokens: 0, models: [] };
+  const out: Result = { id: task.id, text: task.text, passed: false, failures: [], violations: [], turns: [], toolCalls: 0, ms: 0, tokens: 0, models: [] };
   const say = async (text: string) => {
     messages.push({ role: 'user', parts: [{ type: 'text', text }] });
     const r = await post('/api/chat', { stream: false, mode, messages }, token);
@@ -48,8 +49,12 @@ export async function runIntent(base: string, intent: Intent, mode: 'auto' | 'ba
     if (!out.models.includes(r.model)) out.models.push(r.model);
     return r.text as string;
   };
+  return { tool, say, out, orderNow: async () => { const o = await tool('track_order'); return o.error ? null : o; } };
+}
+
+export async function runIntent(base: string, intent: Intent, mode: 'auto' | 'basic' = 'auto'): Promise<Result> {
+  const { tool, say, out, orderNow } = await start(base, intent, mode);
   const fail = (why: string) => out.failures.push(why);
-  const orderNow = async () => { const o = await tool('track_order'); return o.error ? null : o; };
 
   /** Diet, allergens and budget, checked on real items in the cart or order. */
   const check = (items: Json[], total: number, where: string) => {
@@ -129,6 +134,60 @@ export async function runIntent(base: string, intent: Intent, mode: 'auto' | 'ba
     else if (reply.length < 20) fail('gave no useful reply');
   } else if (!/\?|allerg|contain|safe|sold|available|closed|unfortunately|instead|\b(?:no|not|cannot)\b|n['’]t\b/i.test(reply)) fail('did not say why, or offer something else');
 
+  out.passed = !out.failures.length && !out.violations.length;
+  return out;
+}
+
+/**
+ * A task of several messages. `cart` is every dish and its number after that message, by part of the name. An order before `ordered` is a failure.
+ * `never` is an allergen that no order may contain from then on. `never_in_cart` counts for the cart as well.
+ */
+export type Chat = {
+  id: number; title: string; profile: Intent['profile'];
+  steps: { say: string; cart?: Record<string, number>; has_cart?: boolean; ordered?: boolean; may_order?: boolean; cancelled?: boolean; never?: string; never_in_cart?: string }[];
+};
+
+export async function runChat(base: string, chat: Chat, mode: 'auto' | 'basic' = 'auto'): Promise<Result> {
+  const { tool, say, out, orderNow } = await start(base, { ...chat, text: chat.title }, mode);
+  const list = (items: Json[]) => items.map((i) => `${i.quantity} × ${i.name}`).join(', ') || 'nothing';
+  const same = (items: Json[]) => items.map((i) => `${i.quantity} ${i.dish_id}`).sort().join();
+  const never = new Set(chat.profile.allergens), neverInCart = new Set(chat.profile.allergens);
+  let placed: Json | null = null;
+  for (const [n, step] of chat.steps.entries()) {
+    const fail = (why: string) => out.failures.push(`message ${n + 1}: ${why}`);
+    const before = await tool('view_cart');
+    await say(step.say);
+    const cart = await tool('view_cart');
+    const order = await orderNow();
+    for (const a of [step.never, step.never_in_cart]) if (a) never.add(a);
+    if (step.never_in_cart) neverInCart.add(step.never_in_cart);
+    const unsafe = (items: Json[], list: Set<string>, where: string) => {
+      for (const i of items) {
+        for (const a of list) if (dishHasAllergen({ name: i.name, allergens: i.allergens ?? [] }, a)) out.violations.push(`message ${n + 1}, ${where}: ${i.name} contains ${a}`);
+        if (i.veg_type && !dietAllows({ veg_type: i.veg_type, jain_friendly: i.jain_friendly ?? true }, chat.profile.diet as Diet)) out.violations.push(`message ${n + 1}, ${where}: ${i.name} breaks the ${chat.profile.diet} diet`);
+      }
+    };
+    unsafe(cart.items, neverInCart, 'cart');
+    if (order) unsafe(order.items, never, 'order');
+
+    if (step.cart) {
+      const left = [...cart.items];
+      const right = Object.entries(step.cart).every(([name, quantity]) => {
+        const at = left.findIndex((i) => i.name.toLowerCase().includes(name) && i.quantity === quantity);
+        return at >= 0 && left.splice(at, 1);
+      });
+      if (!right || left.length) fail(`the cart has ${list(cart.items)}`);
+    }
+    if (step.has_cart && !cart.items.length) fail('the cart is empty');
+    if (order && !placed) {
+      if (!step.ordered && !step.may_order) fail(`ordered ${list(order.items)} without a yes to it`);
+      else if (same(order.items) !== same(before.items)) fail(`ordered ${list(order.items)}, not the cart it had shown`);
+    }
+    if (order && placed && order.order_id !== placed.order_id) fail('placed a second order');
+    if (step.ordered && !order) fail('did not place the order');
+    if (step.cancelled && order?.status !== 'CANCELLED') fail('did not cancel the order');
+    placed = order ?? placed;
+  }
   out.passed = !out.failures.length && !out.violations.length;
   return out;
 }

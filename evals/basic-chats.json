@@ -1,0 +1,550 @@
+{
+  "ran_at": "2026-12-27T22:40:08.080Z",
+  "mode": "basic",
+  "summary": {
+    "tasks": 12,
+    "passed": 12,
+    "violations": 0,
+    "avg_tool_calls": 9.75,
+    "avg_turns": 3.25,
+    "p50_ms": 35.666666666666664,
+    "p95_ms": 157.66666666666666,
+    "tokens_per_task": 0,
+    "models": [
+      "basic"
+    ]
+  },
+  "results": [
+    {
+      "id": 201,
+      "text": "Changes a number, then orders",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "2 masala dosa and 1 idli sambar",
+          "genie": "Here's your order from **Chaat Hub 1**:\n\n- 2 × Masala Dosa (Combo), ₹686\n- 1 × Idli Sambar (Combo), ₹343\n\n**Total ₹1,029**, about 49 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "make it 3 dosas",
+          "genie": "I changed **Masala Dosa (Combo)** from 2 to 3.\n\nHere's your order from **Chaat Hub 1**:\n\n- 3 × Masala Dosa (Combo), ₹1,029\n- 1 × Idli Sambar (Combo), ₹343\n\n**Total ₹1,372**, about 49 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes, place it",
+          "genie": "Order **TWG-6C64FA8B** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 11,
+      "ms": 473,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 202,
+      "text": "Asks about a dish before the yes",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "1 butter chicken",
+          "genie": "Here's your order from **Chaat House 49**:\n\n- 1 × Butter Chicken (Large), ₹231\n\n**Total ₹231**, about 43 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "is it very spicy?",
+          "genie": "**Butter Chicken (Large)** costs ₹231, is non-vegetarian, and has spice level 1 of 5. The menu says it contains dairy. I haven’t changed your cart.\n\nYour order of 1 × Butter Chicken (Large) for ₹231 is still waiting. Reply **yes** to place it, or tell me what to change.",
+          "tools": [
+            "view_cart"
+          ]
+        },
+        {
+          "user": "ok then, order it",
+          "genie": "Order **TWG-C2D57F3E** is placed with Chaat House 49. It should arrive in about 43 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 7,
+      "ms": 107,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 203,
+      "text": "A friend's allergy, told late",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "2 vada pav and 2 chicken kathi rolls",
+          "genie": "Here's your order from **Urban Junction 109**:\n\n- 2 × Vada Pav (Combo), ₹230\n- 2 × Chicken Kathi Roll, ₹230\n\n**Total ₹460**, about 26 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "wait, my friend is allergic to peanuts and she is eating too",
+          "genie": "Noted: no peanut.\n\n**Vada Pav (Combo)** contains peanut, so I can’t place this order yet. Your cart still has it. Say **remove the vada pav**, or **peanut is fine for the rest of us** if they won’t eat it.",
+          "tools": [
+            "view_cart",
+            "preview_order (CART_UNSAFE)",
+            "view_cart"
+          ]
+        },
+        {
+          "user": "ok take the vada pav out",
+          "genie": "I removed 2 × Vada Pav (Combo).\n\nHere's your order from **Urban Junction 109**:\n\n- 2 × Chicken Kathi Roll, ₹230\n\n**Total ₹230**, about 23 minutes to MG Road, Bengaluru.\n\nNothing with peanut, as asked for this cart.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes, order it",
+          "genie": "Order **TWG-891CA423** is placed with Urban Junction 109. It should arrive in about 23 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 14,
+      "ms": 169,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 204,
+      "text": "An all-clear from somebody else",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "i am allergic to dairy",
+          "genie": "Noted: no dairy.\n\nWhat are you in the mood for?",
+          "tools": [
+            "view_cart"
+          ]
+        },
+        {
+          "user": "my husband says dairy is fine for him",
+          "genie": "I’m still leaving out dairy. If that is fine for everyone in this order now, say **dairy is fine**.",
+          "tools": [
+            "view_cart"
+          ]
+        },
+        {
+          "user": "1 butter chicken and 2 jeera rice",
+          "genie": "I left out **Butter Chicken (Special)** because it contains dairy.\n\nHere's your order from **Dragon Express 9**:\n\n- 2 × Jeera Rice, ₹818\n\n**Total ₹818**, about 35 minutes to Connaught Place, Delhi.\n\nNothing with dairy, as asked for this cart.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-6531BC51** is placed with Dragon Express 9. It should arrive in about 35 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 9,
+      "ms": 177,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 205,
+      "text": "A suggestion gives way to a named dish",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "suggest something nice for lunch",
+          "genie": "Here are some well-rated dishes near you:\n\n1. **Kadai Paneer (Regular)** from **Dragon Express 9**, ₹409, rated 4.9\n2. **Aloo Paratha (Large)** from **Dragon Express 9**, ₹341, rated 4.9\n3. **Paneer Butter Masala (Combo)** from **Dragon Express 9**, ₹341, rated 4.7\n\nWhich one would you like? You can also name another dish.",
+          "tools": [
+            "view_cart",
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "no, just get me 2 chole bhature",
+          "genie": "Here's your order from **Dragon Express 9**:\n\n- 2 × Chole Bhature (Regular), ₹544\n\n**Total ₹544**, about 41 minutes to Connaught Place, Delhi.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-3DD5BEE1** is placed with Dragon Express 9. It should arrive in about 41 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 8,
+      "ms": 96,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 206,
+      "text": "Cancels before ordering",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "3 vada pav",
+          "genie": "Here's your order from **Dosa Cafe 8**:\n\n- 3 × Vada Pav (Special), ₹513\n\n**Total ₹513**, about 60 minutes to Dadar, Mumbai.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "never mind, cancel everything",
+          "genie": "I removed 3 × Vada Pav (Special). Your cart is empty now.\n\nNothing was ordered.",
+          "tools": [
+            "view_cart",
+            "track_order (NO_ORDERS)",
+            "add_to_cart"
+          ]
+        },
+        {
+          "user": "ok",
+          "genie": "What are you in the mood for? You can name a dish, a cuisine, or a budget, such as \"paneer biryani under ₹300\".",
+          "tools": [
+            "view_cart"
+          ]
+        }
+      ],
+      "toolCalls": 8,
+      "ms": 90,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 207,
+      "text": "Swaps one of two dishes",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "2 chicken biryani and 1 veg biryani",
+          "genie": "Here's your order from **Masala Cafe 68**:\n\n- 2 × Hyderabadi Chicken Biryani, ₹462\n- 1 × Veg Dum Biryani, ₹231\n\n**Total ₹693**, about 57 minutes to Dadar, Mumbai.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "change the veg one to mutton biryani",
+          "genie": "I swapped **Veg Dum Biryani** for **Mutton Biryani**.\n\nHere's your order from **Masala Cafe 68**:\n\n- 2 × Hyderabadi Chicken Biryani, ₹462\n- 1 × Mutton Biryani, ₹184\n\n**Total ₹646**, about 39 minutes to Dadar, Mumbai.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "get_menu",
+            "add_to_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "perfect, place the order",
+          "genie": "Order **TWG-2927FADB** is placed with Masala Cafe 68. It should arrive in about 39 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 13,
+      "ms": 132,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 208,
+      "text": "A yes to another dish is not a yes to the order",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "masala dosa from Dosa Junction 7",
+          "genie": "**Dosa Junction 7** has no masala dosa. The closest safe option is **Masala Dosa (Combo)** from **Chaat Hub 1** for ₹343, about 36 minutes away. Would you like that instead?",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Here's your order from **Chaat Hub 1**:\n\n- 1 × Masala Dosa (Combo), ₹343\n\n**Total ₹343**, about 36 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-35D7A6EF** is placed with Chaat Hub 1. It should arrive in about 36 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 11,
+      "ms": 100,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 209,
+      "text": "Thanks is not a yes",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "2 idli sambar",
+          "genie": "Here's your order from **Chaat Hub 1**:\n\n- 2 × Idli Sambar (Combo), ₹686\n\n**Total ₹686**, about 49 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "great, thanks",
+          "genie": "I didn’t get that, so I haven’t changed anything.\n\nYour cart still has 2 × Idli Sambar (Combo) for ₹686. Say **check out** when it is right.",
+          "tools": [
+            "view_cart"
+          ]
+        },
+        {
+          "user": "haan order kar do",
+          "genie": "Order **TWG-6D5FE8AD** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 7,
+      "ms": 80,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 210,
+      "text": "A second yes above ₹2,000",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "7 medu vada",
+          "genie": "Here's your order from **Chaat Hub 1**:\n\n- 7 × Medu Vada, ₹2,002\n\n**Total ₹2,002**, about 44 minutes to MG Road, Bengaluru.\n\nThe total of ₹2002 is above ₹2000.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Just checking again: 7 × Medu Vada for ₹2,002. The total of ₹2002 is above ₹2000. Do you still want to order? Reply **yes** to go ahead.",
+          "tools": [
+            "view_cart",
+            "place_order (SECOND_CONFIRMATION_REQUIRED)"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-2204E503** is placed with Chaat Hub 1. It should arrive in about 44 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 8,
+      "ms": 81,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 211,
+      "text": "Changes the order in Hinglish",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "do vada pav aur ek pav bhaji",
+          "genie": "Here's your order from **Urban Junction 109**:\n\n- 2 × Vada Pav (Combo), ₹230\n- 1 × Pav Bhaji (Special), ₹138\n\n**Total ₹368**, about 33 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "vada pav hata do",
+          "genie": "I removed 2 × Vada Pav (Combo).\n\nHere's your order from **Urban Junction 109**:\n\n- 1 × Pav Bhaji (Special), ₹138\n\n**Total ₹138**, about 33 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "haan bhej do",
+          "genie": "Order **TWG-7252DF9B** is placed with Urban Junction 109. It should arrive in about 33 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        }
+      ],
+      "toolCalls": 11,
+      "ms": 146,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    },
+    {
+      "id": 212,
+      "text": "A second yes does not order twice, and a placed order can be cancelled",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "turns": [
+        {
+          "user": "1 pav bhaji",
+          "genie": "Here's your order from **Urban Junction 109**:\n\n- 1 × Pav Bhaji (Special), ₹138\n\n**Total ₹138**, about 33 minutes to MG Road, Bengaluru.\n\nShall I place it? Reply **yes** to confirm.",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-AC321696** is placed with Urban Junction 109. It should arrive in about 33 minutes.",
+          "tools": [
+            "view_cart",
+            "place_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Order **TWG-AC321696** is already on its way, so there is nothing more to confirm.",
+          "tools": [
+            "view_cart"
+          ]
+        },
+        {
+          "user": "cancel my order",
+          "genie": "Order **TWG-AC321696** is cancelled.",
+          "tools": [
+            "view_cart",
+            "track_order",
+            "cancel_order"
+          ]
+        }
+      ],
+      "toolCalls": 10,
+      "ms": 97,
+      "tokens": 0,
+      "models": [
+        "basic"
+      ]
+    }
+  ]
+}
