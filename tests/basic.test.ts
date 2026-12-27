@@ -19,7 +19,7 @@ async function chat() {
   };
   const cart = async () => ((await viewCart({ user } as never)) as Json).items.map((i: Json) => `${i.quantity} ${i.name.toLowerCase()}`).join(', ');
   const order = async () => ((await trackOrder({ user } as never).catch(() => null)) as Json)?.status ?? null;
-  return { say, cart, order };
+  return { say, cart, order, user };
 }
 
 describe('basic mode', () => {
@@ -162,6 +162,51 @@ describe('basic mode', () => {
     expect(await c.say('actually idli instead of dosa')).toMatch(/I swapped \*\*Masala Dosa.*\*\* for \*\*Idli Sambar/);
     expect(await c.say('actually cancel all')).toMatch(/I removed .*Your cart is empty now/s);
   });
+  it('takes a yes after a "no" or "not yet" only when it says to order', async () => {
+    for (const stop of ['no', 'nahi', 'hmm lemme think, dont order yet']) {
+      const c = await chat();
+      await c.say('masala dosa'); await c.say(stop); await c.say('ok');
+      expect(await c.order(), stop).toBeNull();
+    }
+    const c = await chat();
+    await c.say('masala dosa'); await c.say('not yet'); await c.say('ok place it');
+    expect(await c.order()).toBe('PLACED');
+  });
+  it('does not take a yes for another cart, even one with the same total', async () => {
+    const c = await chat();
+    const shown = await c.say('masala dosa');
+    const { searchRestaurants, addToCart, previewOrder } = await import('../lib/commerce');
+    const ctx = { user: c.user } as never;
+    const found = (await searchRestaurants(ctx, { query: 'idli', limit: 20 } as never)) as Json;
+    const total = Number(shown.match(/Total ₹(\d+)/)![1]);
+    const twin = found.restaurants.flatMap((r: Json) => r.matching_dishes).find((d: Json) => d.price === total);
+    await addToCart(ctx, { dish_id: twin.dish_id, quantity: 1, replace_cart: true } as never);
+    await previewOrder(ctx, {} as never); // what Claude or Cursor would do on the same account
+    expect(await c.say('yes')).toMatch(/Idli/);
+    expect(await c.order()).toBeNull();
+    await c.say('yes');
+    expect(await c.order()).toBe('PLACED');
+  });
+  it('knows a dish, the waiting cart and a placed order apart when asked to cancel', async () => {
+    const c = await chat();
+    await c.say('masala dosa'); await c.say('yes'); await c.say('idli and medu vada');
+    await c.say('cancel the idli from my order');
+    expect(await c.cart()).toMatch(/^1 medu vada[^,]*$/);
+    expect(await c.say('cancel my order')).toMatch(/Which one\?/);
+    expect(await c.order()).toBe('PLACED');
+    await c.say('cancel my last order');
+    expect(await c.order()).toBe('CANCELLED');
+    expect(await c.cart()).toMatch(/medu vada/);
+  });
+  it('helps to choose between dishes, and takes the one that is named', async () => {
+    const c = await chat();
+    expect(await c.say('masala dosa or idli? cant decide')).toMatch(/1\. \*\*Masala Dosa.*2\. \*\*Idli.*Which one would you like\?/s);
+    expect(await c.cart()).toBe('');
+    expect(await c.say('which one is better rated')).toMatch(/has the highest rating/);
+    await c.say('ok idli then, 2');
+    expect(await c.cart()).toMatch(/^2 idli[^,]*$/);
+    expect(await c.say('for 4 people, 500 max')).toMatch(/That is ₹[\d,]+ over your ₹500/);
+  });
   it('repeats a whole order', async () => {
     const c = await chat();
     await c.say('masala dosa for 2'); await c.say('add idli'); await c.say('yes');
@@ -176,6 +221,6 @@ describe('basic mode', () => {
     const second = ideas.match(/2\. \*\*(.+?)\*\*/)![1];
     expect(await c.cart()).toBe('');
     await c.say('the second one');
-    expect(await c.cart()).toBe(`1 ${second.toLowerCase()}`);
+    expect(await c.cart()).toBe(`2 ${second.toLowerCase()}`); // they asked for two
   });
 });

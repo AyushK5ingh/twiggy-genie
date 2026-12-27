@@ -27,6 +27,19 @@ describe('reading a message', () => {
     expect(short('less butter and extra masala please')).toEqual([]);
   });
 
+  it('reads the ways people write numbers', () => {
+    for (const t of ['masala dosa 2, idli 3', 'masala dosa (2), idli (3)', 'masala dosa: 2, idli: 3', 'masala dosa x2 and idli x3', '1. 2 masala dosa 2. 3 idli', 'masala dosa2 idli3']) expect(short(t), t).toEqual(['want 2 masala dosa', 'want 3 idli']);
+    expect(short('1. masala dosa 2. idli')).toEqual(['want masala dosa', 'want idli']);
+    expect(short('3 chicken 1 veg biryani')).toHaveLength(2);
+    expect(read('2 masala dosa for 300 each')).toMatchObject({ max_price: 300, dishes: [{ n: 2 }] });
+    expect(short('masala dosa at 8 pm, 2 plates')[0]).toBe('want 2 masala dosa');
+  });
+
+  it('does not take Hindi verbs for food', () => {
+    expect(short('cart mein daal do')).toEqual([]);
+    expect(short('puri list dikhao')).toEqual([]);
+  });
+
   it('knows which dish goes and which one comes', () => {
     expect(short('actually idli instead of dosa')).toEqual(['add idli', 'drop dosa']);
     expect(short('jeera rice ki jagah dal makhani')).toEqual(['drop jeera rice', 'add dal makhani']);

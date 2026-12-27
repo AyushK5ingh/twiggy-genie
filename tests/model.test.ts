@@ -28,7 +28,7 @@ const reply = (messages: Json[]) => {
   const out = JSON.parse(last.content);
   if (out.restaurants) return { call: ['add_to_cart', { dish_id: out.restaurants[0].matching_dishes[0].dish_id, quantity: 2 }] };
   if (out.items && !out.confirmation_id) return { call: ['preview_order', {}] };
-  return { text: forgetful ? 'Sure! What would you like to order?' : `Total ₹${out.total}. Reply yes to confirm.` };
+  return { text: forgetful ? 'Sure! What would you like to order?' : `${out.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')}. Total ₹${out.total}. Reply yes to confirm.` };
 };
 
 beforeAll(async () => {
@@ -132,18 +132,19 @@ describe('Genie with a model', () => {
     vague = true; quota = Infinity;
     try {
       await say('two dosas please');
-      expect(await say('is it spicy?')).toMatch(/Shall I place the order\?\s+Your order comes to \*\*₹\d/);
-      expect(await say('yes')).toMatch(/Are you sure you want this\?\s+Your order comes to \*\*₹\d/);
+      expect(await say('is it spicy?')).toMatch(/Shall I place the order\?\s+Your order is \d × .+ for \*\*₹\d.+Reply \*\*yes\*\* to place/);
+      expect(await say('yes')).toMatch(/Are you sure you want this\?\s+Your order is \d × .+ for \*\*₹\d.+Reply \*\*yes\*\* to place/);
       expect(await order()).toBeNull();
       await say('yes');
       expect(await order()).toBe('PLACED');
     } finally { vague = false; }
   });
 
-  it('does not take a yes to another question as a yes to the order', async () => {
-    const { asksSomethingElse } = await import('../lib/genie');
-    for (const t of ['Sure! Would you like a gulab jamun with that?', 'This place also sells idli. Shall I add one?', 'Total ₹341. Do you want anything else?', 'Would you like Butter Chicken instead?']) expect(asksSomethingElse(t), t).toBe(true);
-    for (const t of ['Total ₹341. Shall I place it? Reply yes to confirm.', 'Do you still want to order?', 'Your order of ₹341 is still waiting. Reply yes to place it, or tell me what to change.', 'Total ₹341. Does this look right?']) expect(asksSomethingElse(t), t).toBe(false);
+  it('knows which questions are about placing the order', async () => {
+    const { asksToOrder } = await import('../lib/genie');
+    for (const t of ['Sure! Would you like a gulab jamun with that?', 'This place also sells idli. Shall I add one?', 'Total ₹341. Do you want anything else?', 'Would you like Butter Chicken instead?', 'Your dosa order is ₹343. Would you like a gulab jamun for ₹187?',
+      'Total ₹343. Should I make it two?', 'Total ₹343. Want a lassi?', 'Shall I double the quantity?', 'Saath mein gulab jamun bhi chahiye?', 'Total ₹343. Would you like to add anything else, or shall I place the order?']) expect(asksToOrder(t), t).toBe(false);
+    for (const t of ['Total ₹341. Shall I place it? Reply yes to confirm.', 'Do you still want to order?', 'Your order of ₹341 is still waiting. Reply yes to place it, or tell me what to change.', 'Total ₹341. Does this look right?', 'Total ₹341. Are you sure?']) expect(asksToOrder(t), t).toBe(true);
   });
 
   it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {

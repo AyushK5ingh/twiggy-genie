@@ -77,6 +77,20 @@ describe('what the user says', () => {
     expect(left('allergic to egg and milk', 'milk is fine now')).toEqual(['egg']);
     expect(left('no nuts', 'if nuts are fine for the others then ok')).toEqual(['peanut', 'tree_nut']);
   });
+  it('reads the warnings people give instead of the word allergy', () => {
+    const said: Record<string, string> = {
+      'peanuts will kill me': 'peanut', 'nuts are deadly for me': 'peanut,tree_nut', "i can't do dairy": 'dairy', 'i gave up dairy': 'dairy', 'eggless please': 'egg', 'nuts - no': 'peanut,tree_nut',
+      'gluten wali cheez nahi': 'gluten', 'i have a problem with dairy': 'dairy', 'allergic to diary': 'dairy', 'does this have nuts? my kid is allergic': 'peanut,tree_nut', 'dairy is ok for my husband but not me': 'dairy',
+    };
+    for (const [t, want] of Object.entries(said)) expect([...(statedConstraints([t]).allergens ?? [])].sort().join(), t).toBe(want);
+    expect(statedConstraints(['does it have dairy?', 'i am allergic to that']).allergens).toEqual(['dairy']);
+    for (const t of ["i'd kill for a butter chicken", 'this paneer is to die for', 'i have a problem with my paneer order', "i don't have a problem with nuts", "i'm off to get paneer", 'dairy is not a problem', "i can't do without paneer"]) expect(statedConstraints([t]).allergens, t).toEqual([]);
+  });
+  it('keeps a limit when the food is fine for somebody else', () => {
+    for (const t of ['dairy is fine for my husband', 'usko dairy chalega', 'my wife says dairy is ok']) expect(statedConstraints(['i am allergic to dairy', t]).allergens, t).toEqual(['dairy']);
+    expect(statedConstraints(['i am allergic to dairy', 'dairy is fine for me now']).allergens).toEqual([]);
+    expect(statedConstraints(['i am vegetarian', 'chicken is fine for my husband']).diet).toBe('veg');
+  });
   it('reads a long message quickly', () => {
     const started = performance.now();
     for (const part of ['egg and ', 'egg nahi ', 'peanut, ', 'allergic to egg one to ', "don't eat all the "]) statedConstraints([part.repeat(600).slice(0, 4000)]);

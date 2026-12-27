@@ -123,18 +123,20 @@ const IS_OK = `\\s+(?:is|are)\\s+(?:\\w+ly\\s+)?(?:fine|ok|okay|allowed)\\b`;
 const listOf = (food: string) => `${food}(?:${JOIN}${FILLER}${food}(?!${DISH_GOES_ON}|${IS_OK})){0,12}`; // capped, so a very long message stays quick to read
 
 const NOT = `\\b(?:don'?t|do not|doesn'?t|does not|can'?t|cannot|can not|shouldn'?t|should not|mustn'?t|must not|won'?t|never|not)`;
-const ALLERGIC_TO = `(?:\\ballerg(?:ic|y|ies)\\s*(?:to\\b\\s*:?|:|-|=|is\\b|are\\b|includes?\\b)|\\ballergic(?=\\s)|\\bintoleran(?:t|ce)\\s+(?:to|of)\\b|\\banaphyla\\w+\\s+(?:to|from)\\b|\\breact(?:s|ions?)?\\s+(?:\\w+\\s+)?(?:to|from)\\b|\\bsensitiv(?:e|ity)\\s+to\\b|\\b(?:hives|rash(?:es)?|sick|ill)\\s+(?:from|after|(?:when|if|whenever) i (?:eat|have|drink))\\b|(?<!\\b(?:you|u|why) )${NOT}\\s+(?:eat|have|digest|tolerate|take|consume|handle|touch|drink|eating|having|taking|allowed)\\b|\\b(?:stopped|quit|gave up) (?:eating|having)\\b|\\bbeen off\\b)`;
-const AVOIDING = `(?:\\bno\\b|(?<!\\b(?:live|do|not|nothing|never) )\\bwithout\\b|\\bavoid(?:ing|s)?\\b|\\bskip\\b|\\bhold the\\b|\\bminus\\b|\\bbina\\b|\\bleave out\\b|\\b(?:stay|keep) away from\\b|\\bfree (?:of|from)\\b|\\b(?:don'?t|not)(?: to)? (?:want|put|add|use|include|give(?: me)?|get me)\\b|\\bnothing (?:with|containing|that has)\\b|\\b(?:any|every|some)thing(?: \\w+)? (?:except|but|other than|apart from)\\b)`;
+const ALLERGIC_TO = `(?:\\ballerg(?:ic|y|ies)\\s*(?:to\\b\\s*:?|:|-|=|is\\b|are\\b|includes?\\b)|\\ballergic(?=\\s)|\\bintoleran(?:t|ce)\\s+(?:to|of)\\b|\\banaphyla\\w+\\s+(?:to|from)\\b|\\breact(?:s|ions?)?\\s+(?:\\w+\\s+)?(?:to|from)\\b|\\bsensitiv(?:e|ity)\\s+to\\b|\\b(?:hives|rash(?:es)?|sick|ill)\\s+(?:from|after|(?:when|if|whenever) i (?:eat|have|drink))\\b|(?<!\\b(?:you|u|why) )${NOT}\\s+(?:eat|have|digest|tolerate|take|consume|handle|touch|drink|eating|having|taking|allowed)\\b|\\b(?:stopped|quit) (?:eating|having)\\b|\\bgave up(?: (?:eating|having|on))?\\b|\\b(?:been|i'?m|i am|he'?s|she'?s) off\\b(?! to\\b)|\\bcan'?t (?:do|stand)\\b|\\bdies? (?:from|of)\\b|(?<!(?:n'?t|\\bnot|\\bnever)\\s)\\b(?:have|has|had|got|gets?|having)\\s+(?:(?:an?|some|serious|big|major|real|huge)\\s+)*(?:issues?|problems?|trouble)\\s+with\\b(?! (?:the|my|this|that|your)\\b))`;
+const AVOIDING = `(?:\\bno\\b|(?<!\\b(?:live|do|not|nothing|never) )\\bwithout\\b|\\bavoid(?:ing|s)?\\b|\\bskip\\b|\\bhold the\\b|\\bminus\\b|\\bbina\\b|\\bleave out\\b|\\b(?:stay|keep) (?:away from|off|clear of)\\b|(?<!(?:n'?t|\\bnot)\\s)\\bcut(?:ting)? out\\b|\\bzero\\b|\\bcareful (?:with|about|of)\\b|\\bwatch out for\\b|\\bfree (?:of|from)\\b|\\b(?:don'?t|not)(?: to)? (?:want|put|add|use|include|give(?: me)?|get me)\\b|\\bnothing (?:with|containing|that has)\\b|\\b(?:any|every|some)thing(?: \\w+)? (?:except|but|other than|apart from)\\b)`;
 const UNWELL = `(?:sick|ill|unwell|hives|rash(?:es)?|itch\\w*|vomit\\w*|swell\\w*|bloat\\w*|nause\\w*|throw up|react\\w*|stomach\\w*|cramps?|acidity|gas|allerg\\w*)`;
 /** Small Hindi words that can stand between the food and the verb: "maida wala kuch mat bhejna". */
-const HINDI_FILLER = `(?:\\s+(?:wala|wali|wale|kuch|bilkul|ekdum|dono|sab|ko|ka|ki|ke|bhi|to|toh|abhi|mujhe|usko|suit))*`;
+const HINDI_FILLER = `(?:\\s+(?:wala|wali|wale|cheez|cheezein|kuch|bilkul|ekdum|dono|sab|ko|ka|ki|ke|bhi|to|toh|abhi|mujhe|usko|suit))*`;
 const HARMS = `(?:${[
   '[ -]free\\b', '[ -]allerg\\w+', '[ -]intoleran\\w+',
   `(?:\\s+dono)?\\s+(?:se|ki)\\s+(?:\\w+\\s+){0,2}(?:${UNWELL}|problem|dikkat|reaction|door|dur|parhe[zj])\\b`,
   `${HINDI_FILLER}\\s+(?:nahi|mat|band|ke bina|hata (?:do|dena|dijiye)|na (?:ho|dalna|daalna))\\b(?!\\s+bhool)`,
   `(?:\\s*,?\\s*(?:they|it|that|which|these|those|both|all))?\\s+(?:\\w+ly\\s+|always\\s+|both\\s+)?(?:make|give|cause)s?\\s+(?:me|us|him|her|them|my\\s+\\w+)\\s+(?:\\w+\\s+){0,3}${UNWELL}\\b`,
-  '\\s+(?:upset|hurt)s?\\s+(?:my|his|her|our)\\b', "\\s+(?:doesn'?t|does not|don'?t|do not)\\s+(?:suit|agree with)\\b",
-  '\\s+(?:is|are)\\s+(?:not (?:ok|okay|fine|allowed)|a problem|off limits|dangerous|poison|(?:an? )?(?:\\w+ )?no(?:[- ]no)?\\b(?! (?:problem|issue)))\\b',
+  '\\s+(?:upset|hurt)s?\\s+(?:my|his|her|our)\\b', "\\s+(?:doesn'?t|does not|don'?t|do not)\\s+(?:suit|agree with|sit (?:\\w+ )?with)\\b",
+  '\\s+(?:(?:will|would|can|could|might|may)\\s+)?(?:\\w+ly\\s+)?kills?\\s+(?:me|him|her|us|them|my\\s+\\w+)\\b', '\\s+not allowed\\b', '\\s*[-=:]\\s*(?:no|nahi|never|hospital|death)(?=\\s*(?:$|[.,;!?]))',
+  '\\s+(?:is|are)\\s+(?:fine|ok|okay)\\s+for\\s+(?:\\w+\\s+){1,3}but\\s+not\\s+(?:for\\s+)?me\\b',
+  '\\s+(?:is|are)\\s+(?:not (?:ok|okay|fine|allowed)|(?:an? )?(?:(?:big|serious|major|real|huge) )?(?:problem|issue|concern)s?|not (?:my|his|her|our) friends?|off limits|dangerous|deadly|fatal|lethal|poison|(?:an? )?(?:\\w+ )?no(?:[- ]no)?\\b(?! (?:problem|issue)))\\b',
 ].join('|')})`;
 
 const NOT_ALLERGIC = new RegExp(`(?:\\bnot|n'?t|\\bno(?: longer)?|\\bnever)\\s+(?:(?:an?|any|have|got|known|really|actually|been)\\s+)*(?:(?:allerg\\w+|intoleran\\w+|sensitive)\\s+(?:to|of)\\s+${FILLER}${ANY_FOOD}(?:\\s+(?:or|and|nor)\\s+${ANY_FOOD}(?!\\s+(?:allerg|intoleran)))*|${ANY_FOOD}[ -](?:allerg|intoleran)\\w+)|\\b(?:no ?one|nobody|none)\\b[^.,;!?]{0,30}\\ballergic to\\s+${FILLER}${ANY_FOOD}(?:\\s+(?:or|and)\\s+${ANY_FOOD})*|${ANY_FOOD}(?:\\s+dono)?\\s+(?:se|ki)\\s+(?:koi\\s+)?(?:allergy|problem|dikkat|issue)\\s+nahi\\b`, 'g');
@@ -148,11 +150,23 @@ const BEFORE_HARM = new RegExp(`(${ANY_FOOD}(?:\\s*(?:[&/]|\\band\\b|\\bor\\b|\\
 const EARLIER_ITEM = new RegExp(`(?:^|[.,;:!?]|\\b(?:have|has|had|got|an?|with|my|is|and|severe|serious|bad|mild|to))\\s*(${ANY_FOOD})\\s*,\\s*$`);
 /** "Ghee is fine" must not bring back all dairy, so a limit is lifted only by the allergen's own name or by the word that set it. */
 const OWN_NAMES = ['peanut', 'groundnut', 'mungfali', 'moongfali', 'nut', 'tree nut', 'dairy', 'gluten', 'soy', 'soya', 'egg', 'anda', 'shellfish', 'seafood', 'fish', 'sesame', 'mustard'];
-const IS_FINE = new RegExp(`(?<!\\b(?:if|whether|unless|when|till|until) )(${ANY_FOOD})(?:\\s+(?:is|are)\\s+(?:\\w+ly\\s+|all\\s+)?(?:fine|ok|okay|allowed)\\b(?!\\s*(?:\\?|for (?:me|him|her)\\b(?! now)))|\\s+(?:(?:theek|thik|ok) hai|chale(?:ga|gi)|chalta hai)\\b(?!\\s*\\?))`, 'g');
+const IS_FINE = new RegExp(`(?<!\\b(?:if|whether|unless|when|till|until) )(${ANY_FOOD})(?:\\s+(?:is|are)\\s+(?:\\w+ly\\s+|all\\s+)?(?:fine|ok|okay|allowed)\\b(?!\\s*\\?)|\\s+(?:(?:theek|thik|ok) hai|chale(?:ga|gi)|chalta hai)\\b(?!\\s*\\?))`, 'g');
+
+const PEOPLE = '(?:wife|husband|partner|girlfriend|boyfriend|gf|bf|mom|mum|mother|dad|father|parents|son|daughter|kids?|child|children|baby|brother|sister|cousin|friends?|family|guests?|roommate|flatmate|colleagues?|boss)';
+/** "Dairy is fine for my husband" says nothing about the person who is allergic, so it must not lift their limit. */
+function aboutSomeoneElse(text: string, at: number, length: number) {
+  const before = text.slice(0, at).split(/[.,;!?]|\bbut\b/).at(-1)!;
+  return /^\s*(?:for|with|by|to)\s+(?!me now\b)/.test(text.slice(at + length))
+    || new RegExp(`\\b(?:he|she|him|her|his|they|them|their|others|rest|usko|unko|unhe|uske|unke|${PEOPLE}|(?!mujh)\\w+ ko)\\b`).test(before);
+}
 
 /** Signs of a reaction, for people who never say "allergy": "her face swells up if she eats prawns". */
 const REACTION = new RegExp(`\\b(?:allerg\\w*|intoleran\\w*|anaphyla\\w*|epi-?pens?|hives|rash(?:es)?|itch\\w*|swell\\w*|swollen|sooj\\w*|vomit\\w*|(?<!sore )throat|gala|(?:break|broke)s? out|reactions?|reacts?|cramps?|bloat\\w*|nause\\w*|pet (?:me |mein )?(?:kharab|dard)|khujli|saans|(?:can'?t|cannot|stop) breath\\w*|chok(?:e|es|ing)|(?:land|put|end)\\w* (?:\\w+ ){0,3}in (?:the )?(?:hospital|er\\b)|khate hi|(?:sick|unwell|ill) (?:if|when\\w*|after))\\b`);
 const ORDERED = new RegExp(`(?:\\b(?:kadai|chilli|chili|shahi|matar|palak|tandoori|grilled|boiled|extra|with|plates?|\\d+)\\s+)${FOOD}|${FOOD}${DISH_GOES_ON}`, 'g');
+
+const NOT_ME = /\b(?:not|never|no one|nobody|none)\b|n't\b/;
+/** "I am allergic to that", about the food in the message before it. */
+const TO_THAT = /\ballergic(?: to (?:that|it|this|those|these|them))?[\s.!]*$/;
 
 const foodWords = (text: string) => [...text.matchAll(new RegExp(ANY_FOOD, 'g'))].map((m) => m[0].replace(/[ -](?:products?|items?|sauce|chunks|oil)$/, '').replace(/oes$/, 'o').replace(/([^s])s$/, '$1'));
 const foodsIn = (text: string) => normalizeAllergens(foodWords(text));
@@ -160,7 +174,7 @@ const foodsIn = (text: string) => normalizeAllergens(foodWords(text));
 /** Evens out common typing: "alergic", "intolerent", "nhi", "prawn n crab". */
 const tidy = (message: string) => message.toLowerCase().replace(/[’‘`]/g, "'").replace(/\n+/g, '. ').replace(/\s+/g, ' ')
   .replace(/\bal+[ea]?r+g(ic|y|ies)\b/g, 'allerg$1').replace(/\bintoll?[ea]?r+[ae]n(t|ce)\b/g, 'intoleran$1')
-  .replace(/\b(?:nhi|nahin|nahii|nai|nehi)\b/g, 'nahi').replace(/ (?:n|&) /g, ' and ').replace(/ r (?=fine|ok|allowed|not)/g, ' are ');
+  .replace(/\bpe(?:a|e|ea)?n+[uao]t+([sz])?\b/g, (_, s) => `peanut${s ? 's' : ''}`).replace(/\bdiary\b/g, 'dairy').replace(/\begg[ -]?less\b/g, 'egg free').replace(/\b(?:nhi|nahin|nahii|nai|nehi)\b/g, 'nahi').replace(/ (?:n|&) /g, ' and ').replace(/ r (?=fine|ok|allowed|not)/g, ' are ');
 
 /** The limits one message sets (allergen to the words used), the foods it says are fine, and the rest: what the user is asking for. */
 function readLimits(message: string) {
@@ -195,23 +209,26 @@ function readLimits(message: string) {
     return m[0].slice(0, -m[2].length);
   });
   const fine: string[] = [];
-  take(IS_FINE, (m) => { fine.push(...foodWords(m[1])); });
+  const whole = rest;
+  take(IS_FINE, (m) => { if (!aboutSomeoneElse(whole, m.index!, m[0].length)) fine.push(...foodWords(m[1])); });
 
   // Nothing above matched, but the sentence describes a reaction: every food in it counts, except the dishes being ordered.
   let at = 0;
+  let asked: [number, string] | null = null; // "does it have nuts? my kid is allergic"
   for (const sentence of rest.split(/(?<=[.!?])/)) {
     let from = at;
-    let previous: [number, string] | null = null;
+    let previous: [number, string] | null = asked;
     for (const part of sentence.split(/(?<=,)/)) {
       const start = from;
       from += part.length;
       const plain = part.replace(ORDERED, (m) => ';'.repeat(m.length));
       if (REACTION.test(part) && !spans.some(([a, b]) => a < start + part.length && b > start)) {
-        const source = foodWords(plain).length ? [start, plain] as const : previous;
+        const source = foodWords(plain).length ? [start, plain] as const : NOT_ME.test(part) ? null : previous;
         if (source) for (const m of source[1].matchAll(new RegExp(ANY_FOOD, 'g'))) { found(m[0]); blank(source[0] + m.index, m[0].length); }
       }
       previous = [start, plain];
     }
+    asked = /\?$/.test(sentence.trim()) ? previous : null;
     at += sentence.length;
   }
 
@@ -227,7 +244,6 @@ export const withoutLimits = (message: string) => readLimits(message).rest.repla
 const DIET_WORD = '(vegetarians?|veg|vegan|jains?|egg[ei]tt?arians?|shakahari)';
 const EXACTLY = '(?:(?:an?|only|pure|strict|strictly|both|all|just|also|completely|totally|fully)\\s+)*';
 const NOT_BOTH = '\\b(?!\\s*(?:and|or|,|/|&|aur)?\\s*non\\b)';
-const PEOPLE = '(?:wife|husband|partner|girlfriend|boyfriend|gf|bf|mom|mum|mother|dad|father|parents|son|daughter|kids?|child|children|baby|brother|sister|cousin|friends?|family|guests?|roommate|flatmate|colleagues?|boss)';
 const I_AM = new RegExp(`\\b(?:i am|i'm|im|i eat|we are|we're|we eat|main|mai|hum(?: log| sab)?|(?:all|both) of us are|every(?:one|body)(?: here)? is)\\s+${EXACTLY}${DIET_WORD}${NOT_BOTH}|\\b${DIET_WORD}\\s+(?:hu|hun|hoon|hain|hein)\\b`);
 const THEY_ARE = new RegExp(`\\b(?:he|she|(?:my|our)\\s+(?:\\w+\\s+)?${PEOPLE})(?:\\s+(?:is|are|eats?)|'s)\\s+${EXACTLY}${DIET_WORD}${NOT_BOTH}`);
 const EATS_EGGS = /\b(?:i|we) (?:do |can |also |still )*eat eggs?\b|\banda (?:kha|chal)|\beggs? (?:is|are) (?:\w+ly )?(?:ok|okay|fine|allowed)\b/;
@@ -235,10 +251,11 @@ const VEG_PLEASE = new RegExp(`\\b(?:pure veg|(?:strictly|only) veg(?:etarian)?|
 const MEAT = '(?:meat|non[- ]?veg(?:etarian)?|chicken|mutton|lamb|fish|machli|macchi|prawns?|crab|keema|rogan)';
 const ANY_MEAT = '(?:meat|non[- ]?veg(?:etarian)?)';
 const NEVER_MEAT = new RegExp(`${ALLERGIC_TO}\\s*${FILLER}\\b${ANY_MEAT}\\b`);
-const NO_MEAT = new RegExp(`${AVOIDING}\\s*${FILLER}\\b${ANY_MEAT}\\b|\\b${ANY_MEAT}\\s+(?:nahi|mat)\\b|\\b${MEAT}(?:(?:\\s*,\\s*|\\s+)(?:(?:and|or|aur|ya)\\s+)?${MEAT})+\\s+(?:kuch\\s+|bilkul\\s+)?(?:nahi|mat)\\b`);
-const NOT_THAT_MEAT = new RegExp(`(?:${ALLERGIC_TO}|${AVOIDING})\\s*${FILLER}\\b${MEAT}\\b(?:${JOIN}${FILLER}\\b${MEAT}\\b)*|\\b${MEAT}(?:(?:\\s*,\\s*|\\s+)(?:(?:and|or|aur|ya)\\s+)?${MEAT})*\\s+(?:kuch\\s+|bilkul\\s+)?(?:nahi|mat)\\b`, 'g');
+const NO_MEAT = new RegExp(`${AVOIDING}\\s*${FILLER}\\b${ANY_MEAT}\\b|\\b${ANY_MEAT}\\s+(?:(?:is|are)\\s+)?not allowed\\b|\\b${ANY_MEAT}\\s+(?:nahi|mat)\\b|\\b${MEAT}(?:(?:\\s*,\\s*|\\s+)(?:(?:and|or|aur|ya)\\s+)?${MEAT})+\\s+(?:kuch\\s+|bilkul\\s+)?(?:nahi|mat)\\b`);
+const NOT_THAT_MEAT = new RegExp(`(?:${ALLERGIC_TO}|${AVOIDING})\\s*${FILLER}\\b${MEAT}\\b(?:${JOIN}${FILLER}\\b${MEAT}\\b)*|\\b${MEAT}(?:(?:\\s*,\\s*|\\s+)(?:(?:and|or|aur|ya)\\s+)?${MEAT})*\\s+(?:kuch\\s+|bilkul\\s+)?(?:nahi|mat|(?:(?:is|are)\\s+)?not allowed)\\b`, 'g');
 const ASKS_MEAT = new RegExp(`\\b${MEAT}\\b`);
-const EATS_MEAT = new RegExp(`\\bi(?:'m| am) not (?:a )?(?:veg|vegetarian|vegan|jain)\\b|\\bi (?:do |also )*eat ${MEAT}\\b|\\b${MEAT} (?:is|are) (?:fine|ok|okay|allowed)\\b`);
+const EATS_MEAT = new RegExp(`\\bi(?:'m| am) not (?:a )?(?:veg|vegetarian|vegan|jain)\\b|\\bi (?:do |also )*eat ${MEAT}\\b`);
+const MEAT_IS_FINE = new RegExp(`\\b${MEAT} (?:is|are) (?:fine|ok|okay|allowed)\\b`);
 
 /**
  * Reads allergies and diet out of the user's own words ("no peanuts, I am vegetarian"),
@@ -259,6 +276,7 @@ export function readChat(userMessages: string[]) {
   let eggs = false;
   let eatsEggs = false;
   let lifted: string[] = [];
+  let previous = '';
   let eatsMeat = false;
   const stricter = (a: Diet | undefined, b: Diet | undefined) => (!a ? b : !b ? a : DIETS.indexOf(a) > DIETS.indexOf(b) ? a : b);
   const dietOf = (word: string): Diet => (word.startsWith('jain') ? 'jain' : word.startsWith('egg') ? 'eggetarian' : 'veg');
@@ -266,6 +284,8 @@ export function readChat(userMessages: string[]) {
   for (const message of userMessages) {
     const { limits, fine, rest } = readLimits(message);
     const all = tidy(message);
+    if (!limits.length && TO_THAT.test(all) && !NOT_ME.test(all) && !foodWords(all).length) for (const word of foodWords(previous.replace(ORDERED, ' '))) normalizeAllergen(word).forEach((allergen) => limits.push({ allergen, word }));
+    previous = all;
     for (const { allergen, word } of limits) allergens.set(allergen, (allergens.get(allergen) ?? new Set()).add(word));
     lifted = [];
     for (const word of fine) for (const a of normalizeAllergen(word)) {
@@ -275,7 +295,8 @@ export function readChat(userMessages: string[]) {
 
     if (EATS_EGGS.test(all)) eatsEggs = true;
     if (eatsEggs || /\beggs?\b|\banda\b/.test(rest)) eggs = true;
-    eatsMeat = EATS_MEAT.test(all);
+    const meat = all.match(MEAT_IS_FINE);
+    eatsMeat = EATS_MEAT.test(all) || Boolean(meat && !aboutSomeoneElse(all, meat.index!, meat[0].length));
     if (eatsMeat) { own = undefined; forNow = undefined; noMeat = undefined; }
     if (ASKS_MEAT.test(rest) && ASKS_MEAT.test(all.replace(NOT_THAT_MEAT, ' '))) { forNow = undefined; if (noMeat === 'forNow') noMeat = undefined; }
     else {
@@ -301,8 +322,8 @@ export function readChat(userMessages: string[]) {
   };
 }
 
-const YES = /(?:^|\s)(?:yes|yep|yeah|yup|y|ya|haan?|haa|ok|okay|sure|confirm|confirmed|proceed|place|perfect|great|done|theek|thik|bilkul|absolutely|definitely|go ahead|do it|order it|sounds good|looks good|kar do|kardo|👍)(?=\s|$)/;
-const YES_FILLER = new Set('yes yep yeah yup y ya haan han haa ha ok okay sure confirm confirmed proceed place perfect great done theek thik bilkul absolutely definitely go ahead do it order sounds looks good kar kardo karo de hai ji chalo wahi bhej bhejo bhejdo mangwa mangwao dijiye haanji 👍 the my this that thats is right all alright fine now please pls plz thanks thank you and i anyway genie bhai'.split(' '));
+const YES = /(?:^|\s)(?:yes|yep|yeah|yup|y|ya|haan?|haa|ha|final|krdo|send it|book it|all good|order (?:this|that|now|karo|krdo|kar)|(?:now|good|done|chalo) order|ok|okay|sure|confirm|confirmed|proceed|place|perfect|great|done|theek|thik|bilkul|absolutely|definitely|go ahead|do it|order it|sounds good|looks good|kar do|kardo|👍)(?=\s|$)/;
+const YES_FILLER = new Set('yes yep yeah yup y ya haan han haa ha ok okay sure confirm confirmed proceed place perfect great done theek thik bilkul absolutely definitely go ahead do it order sounds looks good kar kardo karo de hai ji chalo wahi bhej bhejo bhejdo mangwa mangwao dijiye haanji 👍 good nice cool now its everything correct krdo final book send guys yaar arre the my this that thats is right all alright fine now please pls plz thanks thank you and i anyway genie bhai'.split(' '));
 
 /**
  * True only for a clear go-ahead, because this can place an order. Every word has to belong in a yes:
@@ -310,7 +331,8 @@ const YES_FILLER = new Set('yes yep yeah yup y ya haan han haa ha ok okay sure c
  * "Is it okay" is a question, and "do kar do" is Hindi for "make it two".
  */
 export function isAffirmative(text: string): boolean {
-  const t = text.trim().toLowerCase().replace(/👍\p{Emoji_Modifier}?/gu, ' 👍 ').replace(/['’]/g, '').replace(/[.!,]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = text.trim().toLowerCase().replace(/👍\p{Emoji_Modifier}?/gu, ' 👍 ').replace(/['’]/g, '').replace(/[.!,]+/g, ' ').replace(/\s+/g, ' ').replace(/\bgo for it\b/, 'go ahead').trim();
+  if (/^(?:ok |okay )?go$/.test(t)) return true;
   if (/^hm+ /.test(t) && /\b(?:yes|haan|go ahead|place|confirm|order)\b/.test(t)) return isAffirmative(t.replace(/^hm+ /, '')); // "hmm ok" is not sure yet
   if (/^(?:(?:ok|okay|and|so) )*(?:is|are|was|will|did)\b|^do (?!it\b)|\bdo (?:kar|de|do|kardo)\b/.test(t)) return false;
   return t.length > 0 && YES.test(t) && t.split(' ').every((w) => YES_FILLER.has(w));

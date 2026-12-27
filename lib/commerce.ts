@@ -88,7 +88,7 @@ const dishView = (d: Dish) => ({
 });
 
 export type SearchInput = {
-  query?: string; dishes?: string[]; cuisine?: string; veg_only?: boolean; max_price?: number; min_rating?: number; max_eta_minutes?: number;
+  query?: string; dishes?: string[]; cuisine?: string; veg_only?: boolean; nonveg_only?: boolean; max_price?: number; min_rating?: number; max_eta_minutes?: number;
   min_spice?: number; max_spice?: number; exclude_allergens?: string[]; include_closed?: boolean;
   sort_by?: 'relevance' | 'rating' | 'price' | 'eta'; limit?: number;
 };
@@ -117,6 +117,7 @@ function matches({ restaurants, dishes }: CityMenu, user: User, c: Constraints, 
     if (f.cuisine && !r.cuisine.toLowerCase().includes(f.cuisine.trim().toLowerCase())) continue;
     const eta = d.prep_minutes + travelMinutes(r, user);
     if (f.veg_only && d.veg_type !== 'veg') continue;
+    if (f.nonveg_only && d.veg_type !== 'nonveg') continue;
     if (f.max_price != null && d.price > f.max_price) continue;
     if (f.min_rating != null && r.rating < f.min_rating) continue;
     if (f.max_eta_minutes != null && eta > f.max_eta_minutes) continue;
@@ -182,12 +183,19 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
 
 /** One order comes from one restaurant, so several dishes need a restaurant that sells them all. */
 async function searchTogether(ctx: Ctx, menu: CityMenu, c: Limits, f: SearchInput, asked: string[], limit: number) {
-  const found = asked.map((name) => ({ name, ...matches(menu, ctx.user, c, f, [name, f.query].filter(Boolean).join(' ')) }));
+  // "Veg biryani" may be any biryani without meat, and "nonveg biryani" any with it.
+  const found = asked.map((name) => {
+    const [, kind, dish] = name.match(/^(veg|non[ -]?veg)\s+(.+)$/i) ?? [];
+    return { name, ...matches(menu, ctx.user, c, { ...f, veg_only: f.veg_only || kind?.toLowerCase() === 'veg', nonveg_only: /^non/i.test(kind ?? '') }, [dish ?? name, f.query].filter(Boolean).join(' ')) };
+  });
   const sold = found.filter((x) => x.match === 'full' && x.safe.length);
   const places = [...new Map(sold.flatMap((x) => x.safe.map((h) => [h.r.id, h.r] as const))).values()].map((r) => {
     const has = sold.filter((x) => x.grouped.has(r.id));
-    const list = has.map((x) => x.grouped.get(r.id)![0]);
-    return { r, list, missing: asked.filter((name) => !has.some((x) => x.name === name)), score: r.rating + list.reduce((n, h) => n + h.d.rating, 0) / list.length };
+    // "A dosa and a masala dosa" are two different dishes when the restaurant has two.
+    const list: Hit[] = [];
+    for (const x of has) { const hits = x.grouped.get(r.id)!; list.push(hits.find((h) => !list.includes(h)) ?? hits[0]); }
+    const score = { price: -list.reduce((n, h) => n + h.d.price, 0), eta: -Math.max(...list.map((h) => h.eta)), rating: r.rating, relevance: r.rating + list.reduce((n, h) => n + h.d.rating, 0) / list.length }[f.sort_by ?? 'relevance'];
+    return { r, list, missing: asked.filter((name) => !has.some((x) => x.name === name)), score };
     // When something has to be left out, keep the dish that was named first.
   }).sort((a, b) => a.missing.length - b.missing.length || Number(a.missing.includes(sold[0].name)) - Number(b.missing.includes(sold[0].name)) || b.score - a.score);
   const all = places.length > 0 && !places[0].missing.length;
