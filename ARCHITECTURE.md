@@ -69,6 +69,7 @@ Each turn the agent gets the profile, cart and pending preview fresh from the da
 - **Two failures were not failures.** "A dessert under 150" has no answer in Mumbai or Hyderabad, because the data has no dessert restaurant in either city. The grader now checks the menu before blaming the agent.
 - **An allergy was forgotten in a long chat.** Only the last 16 messages were kept, and the allergy check read the same shortened list. It now reads everything the user has said, and a test covers it.
 - **The order doubled when a free quota ran out.** Basic mode started the request again and added a second dish. It now finishes the cart the model had already filled.
+- **Changing the cart after the preview got stuck.** The old confirmation was correctly refused, but basic mode never made a new one. It now shows the changed order and asks again.
 - **Free providers disagree on details.** Some refuse a model's own reasoning when it is sent back, or tools without parameters. Genie now sends the plainest form to all of them.
 
 ## Next

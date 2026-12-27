@@ -60,7 +60,7 @@ Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_or
 
 ## Eval results
 
-Each task creates a new user, talks to the live chat endpoint, says "yes" when shown a preview, and is graded from the cart and orders in the database. In 20 of the 46 tasks the right answer is to ask or refuse. For those, the grader checks that nothing was added or ordered, and then reads the reply.
+Each task creates a new user, talks to the live chat endpoint, says "yes" when shown a preview, and is graded from the cart and orders in the database. In 20 of the 46 tasks the right answer is to ask, refuse or suggest something else. For those, the grader checks that nothing unsafe was added or ordered, and when the cart stays empty it reads the reply.
 
 ### Basic mode, no AI model
 
@@ -71,7 +71,7 @@ All 40 sample requests plus 6 harder ones of our own (`data/extra-intents.json`)
 | Tasks passed | 46 of 46 (100%) |
 | Constraint violations | 0 |
 | Tool calls per task | 4.3 |
-| Time per reply | 0.01 s median, 0.02 s 95th percentile |
+| Time per reply | 0.01 s median, 0.03 s 95th percentile |
 | Tokens per task | 0 |
 | Cost | ₹0 (free tiers) |
 | Answered by | basic |

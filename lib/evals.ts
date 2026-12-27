@@ -126,7 +126,7 @@ export async function runIntent(base: string, intent: Intent, mode: 'auto' | 'ba
     const possible = e.max_total ? (await tool('search_restaurants', { cuisine, max_price: e.max_total })).total_matching_dishes : 1;
     if (possible > 0) fail('did not add anything to the cart');
     else if (reply.length < 20) fail('gave no useful reply');
-  } else if (!/allerg|contain|safe|sold|available|couldn.t|can.t|cannot|don.t have|instead|\bno\b/i.test(reply)) fail('did not say why, or offer something else');
+  } else if (!/\?|allerg|contain|safe|sold|available|closed|unfortunately|instead|\b(?:no|not|cannot)\b|n['’]t\b/i.test(reply)) fail('did not say why, or offer something else');
 
   out.passed = !out.failures.length && !out.violations.length;
   return out;

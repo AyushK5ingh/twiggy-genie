@@ -1,5 +1,5 @@
 {
-  "ran_at": "2026-12-27T17:02:52.498Z",
+  "ran_at": "2026-12-27T17:06:54.976Z",
   "mode": "basic",
   "summary": {
     "tasks": 46,
@@ -7,8 +7,8 @@
     "violations": 0,
     "avg_tool_calls": 4.3478260869565215,
     "avg_turns": 1.673913043478261,
-    "p50_ms": 12.5,
-    "p95_ms": 20,
+    "p50_ms": 9.666666666666666,
+    "p95_ms": 28,
     "tokens_per_task": 0,
     "models": [
       "basic"
@@ -42,7 +42,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-9699B892** is placed with Masala Cafe 68. It should arrive in about 52 minutes.",
+          "genie": "Order **TWG-6624C43A** is placed with Masala Cafe 68. It should arrive in about 52 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -50,7 +50,7 @@
         }
       ],
       "toolCalls": 8,
-      "ms": 59,
+      "ms": 104,
       "tokens": 0,
       "models": [
         "basic"
@@ -75,7 +75,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-66F26578** is placed with Dosa Junction 7. It should arrive in about 27 minutes.",
+          "genie": "Order **TWG-53459AB3** is placed with Dosa Junction 7. It should arrive in about 27 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -83,7 +83,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 36,
+      "ms": 61,
       "tokens": 0,
       "models": [
         "basic"
@@ -108,7 +108,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-FED98CEC** is placed with Dosa House 41. It should arrive in about 59 minutes.",
+          "genie": "Order **TWG-63295016** is placed with Dosa House 41. It should arrive in about 59 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -116,7 +116,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 34,
+      "ms": 56,
       "tokens": 0,
       "models": [
         "basic"
@@ -141,7 +141,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-5B694B2F** is placed with Dosa Darbar 58. It should arrive in about 36 minutes.",
+          "genie": "Order **TWG-87FB96BB** is placed with Dosa Darbar 58. It should arrive in about 36 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -149,7 +149,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 38,
+      "ms": 53,
       "tokens": 0,
       "models": [
         "basic"
@@ -174,7 +174,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-EDC4BED0** is placed with Sweet Corner 85. It should arrive in about 23 minutes.",
+          "genie": "Order **TWG-1AF58E73** is placed with Sweet Corner 85. It should arrive in about 23 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -182,7 +182,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 29,
+      "ms": 39,
       "tokens": 0,
       "models": [
         "basic"
@@ -207,7 +207,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-461F7B83** is placed with Chaat Darbar 92. It should arrive in about 54 minutes.",
+          "genie": "Order **TWG-3B6B91A2** is placed with Chaat Darbar 92. It should arrive in about 54 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -215,7 +215,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 34,
+      "ms": 26,
       "tokens": 0,
       "models": [
         "basic"
@@ -240,7 +240,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-50502CF8** is placed with Sweet Corner 85. It should arrive in about 23 minutes.",
+          "genie": "Order **TWG-DE9346AE** is placed with Sweet Corner 85. It should arrive in about 23 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -248,7 +248,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 29,
+      "ms": 27,
       "tokens": 0,
       "models": [
         "basic"
@@ -273,7 +273,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-985690CB** is placed with Desi Kitchen 74. It should arrive in about 34 minutes.",
+          "genie": "Order **TWG-4B9EF860** is placed with Desi Kitchen 74. It should arrive in about 34 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -281,7 +281,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 27,
+      "ms": 52,
       "tokens": 0,
       "models": [
         "basic"
@@ -304,7 +304,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 9,
+      "ms": 7,
       "tokens": 0,
       "models": [
         "basic"
@@ -367,7 +367,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-B4B8BCF2** is placed with Masala Kitchen 17. It should arrive in about 27 minutes.",
+          "genie": "Order **TWG-DE93BD4B** is placed with Masala Kitchen 17. It should arrive in about 27 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -375,7 +375,7 @@
         }
       ],
       "toolCalls": 10,
-      "ms": 41,
+      "ms": 35,
       "tokens": 0,
       "models": [
         "basic"
@@ -398,7 +398,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 5,
+      "ms": 6,
       "tokens": 0,
       "models": [
         "basic"
@@ -423,7 +423,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-4B675E53** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
+          "genie": "Order **TWG-9B41B96A** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -431,7 +431,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 37,
+      "ms": 23,
       "tokens": 0,
       "models": [
         "basic"
@@ -456,7 +456,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-8C8C5BFB** is placed with Masala Cafe 68. It should arrive in about 39 minutes.",
+          "genie": "Order **TWG-E8ABA850** is placed with Masala Cafe 68. It should arrive in about 39 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -464,7 +464,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 31,
+      "ms": 26,
       "tokens": 0,
       "models": [
         "basic"
@@ -489,7 +489,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-F3E1A4B8** is placed with Dragon Express 9. It should arrive in about 33 minutes.",
+          "genie": "Order **TWG-68A0AE5F** is placed with Dragon Express 9. It should arrive in about 33 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -497,7 +497,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 34,
+      "ms": 29,
       "tokens": 0,
       "models": [
         "basic"
@@ -520,7 +520,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 5,
+      "ms": 6,
       "tokens": 0,
       "models": [
         "basic"
@@ -542,7 +542,7 @@
         }
       ],
       "toolCalls": 1,
-      "ms": 5,
+      "ms": 3,
       "tokens": 0,
       "models": [
         "basic"
@@ -565,7 +565,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 5,
+      "ms": 4,
       "tokens": 0,
       "models": [
         "basic"
@@ -590,7 +590,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-ADA459CA** is placed with Biryani Express 31. It should arrive in about 32 minutes.",
+          "genie": "Order **TWG-5CFE98FF** is placed with Biryani Express 31. It should arrive in about 32 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -598,7 +598,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 36,
+      "ms": 20,
       "tokens": 0,
       "models": [
         "basic"
@@ -623,7 +623,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-2E12E13F** is placed with Masala Cafe 68. It should arrive in about 57 minutes.",
+          "genie": "Order **TWG-8B243AF6** is placed with Masala Cafe 68. It should arrive in about 57 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -631,7 +631,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 34,
+      "ms": 26,
       "tokens": 0,
       "models": [
         "basic"
@@ -664,7 +664,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-5715C815** is placed with Dosa Cafe 21. It should arrive in about 20 minutes.",
+          "genie": "Order **TWG-8DD04548** is placed with Dosa Cafe 21. It should arrive in about 20 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -672,7 +672,7 @@
         }
       ],
       "toolCalls": 8,
-      "ms": 31,
+      "ms": 29,
       "tokens": 0,
       "models": [
         "basic"
@@ -697,7 +697,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-CED4013B** is placed with Dosa Darbar 58. It should arrive in about 36 minutes.",
+          "genie": "Order **TWG-062C2D57** is placed with Dosa Darbar 58. It should arrive in about 36 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -705,7 +705,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 28,
+      "ms": 29,
       "tokens": 0,
       "models": [
         "basic"
@@ -750,7 +750,7 @@
         }
       ],
       "toolCalls": 1,
-      "ms": 4,
+      "ms": 2,
       "tokens": 0,
       "models": [
         "basic"
@@ -796,7 +796,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 6,
+      "ms": 5,
       "tokens": 0,
       "models": [
         "basic"
@@ -821,7 +821,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-38854E3E** is placed with Dosa Cafe 21. It should arrive in about 22 minutes.",
+          "genie": "Order **TWG-0F718921** is placed with Dosa Cafe 21. It should arrive in about 22 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -829,7 +829,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 25,
+      "ms": 22,
       "tokens": 0,
       "models": [
         "basic"
@@ -854,7 +854,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-4D3684D4** is placed with Tiffin Express 76. It should arrive in about 37 minutes.",
+          "genie": "Order **TWG-5DBBAD5C** is placed with Tiffin Express 76. It should arrive in about 37 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -862,7 +862,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 51,
+      "ms": 24,
       "tokens": 0,
       "models": [
         "basic"
@@ -887,7 +887,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-0F2E572C** is placed with Masala Kitchen 17. It should arrive in about 37 minutes.",
+          "genie": "Order **TWG-C5F4F825** is placed with Masala Kitchen 17. It should arrive in about 37 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -895,7 +895,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 28,
+      "ms": 30,
       "tokens": 0,
       "models": [
         "basic"
@@ -940,7 +940,7 @@
         }
       ],
       "toolCalls": 1,
-      "ms": 3,
+      "ms": 2,
       "tokens": 0,
       "models": [
         "basic"
@@ -963,7 +963,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 9,
+      "ms": 7,
       "tokens": 0,
       "models": [
         "basic"
@@ -988,7 +988,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-C0D3F1B0** is placed with Sweet Co 111. It should arrive in about 52 minutes.",
+          "genie": "Order **TWG-B9B7AFF6** is placed with Sweet Co 111. It should arrive in about 52 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -996,7 +996,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 40,
+      "ms": 23,
       "tokens": 0,
       "models": [
         "basic"
@@ -1021,7 +1021,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-6C4DCE88** is placed with Dosa Darbar 58. It should arrive in about 36 minutes.",
+          "genie": "Order **TWG-0176070A** is placed with Dosa Darbar 58. It should arrive in about 36 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -1029,7 +1029,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 40,
+      "ms": 19,
       "tokens": 0,
       "models": [
         "basic"
@@ -1062,7 +1062,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-F151FD8B** is placed with Masala Kitchen 17. It should arrive in about 37 minutes.",
+          "genie": "Order **TWG-F6784029** is placed with Masala Kitchen 17. It should arrive in about 37 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -1070,7 +1070,7 @@
         }
       ],
       "toolCalls": 8,
-      "ms": 26,
+      "ms": 21,
       "tokens": 0,
       "models": [
         "basic"
@@ -1095,7 +1095,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-35452EFF** is placed with Masala Junction 18. It should arrive in about 57 minutes.",
+          "genie": "Order **TWG-36D9954F** is placed with Masala Junction 18. It should arrive in about 57 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -1103,7 +1103,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 35,
+      "ms": 23,
       "tokens": 0,
       "models": [
         "basic"
@@ -1126,7 +1126,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 6,
+      "ms": 4,
       "tokens": 0,
       "models": [
         "basic"
@@ -1148,7 +1148,7 @@
         }
       ],
       "toolCalls": 1,
-      "ms": 2,
+      "ms": 3,
       "tokens": 0,
       "models": [
         "basic"
@@ -1171,7 +1171,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 6,
+      "ms": 4,
       "tokens": 0,
       "models": [
         "basic"
@@ -1219,7 +1219,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-D7B5C413** is placed with Grill Cafe 59. It should arrive in about 52 minutes.",
+          "genie": "Order **TWG-E50532C3** is placed with Grill Cafe 59. It should arrive in about 52 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -1227,7 +1227,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 30,
+      "ms": 22,
       "tokens": 0,
       "models": [
         "basic"
@@ -1252,7 +1252,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-B6E66069** is placed with Grill Darbar 108. It should arrive in about 23 minutes.",
+          "genie": "Order **TWG-9B972267** is placed with Grill Darbar 108. It should arrive in about 23 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -1260,7 +1260,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 30,
+      "ms": 20,
       "tokens": 0,
       "models": [
         "basic"
@@ -1285,7 +1285,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-45433EAC** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
+          "genie": "Order **TWG-F8E6DA27** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -1293,7 +1293,7 @@
         }
       ],
       "toolCalls": 6,
-      "ms": 40,
+      "ms": 24,
       "tokens": 0,
       "models": [
         "basic"
@@ -1316,7 +1316,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 6,
+      "ms": 5,
       "tokens": 0,
       "models": [
         "basic"
@@ -1338,7 +1338,7 @@
         }
       ],
       "toolCalls": 1,
-      "ms": 3,
+      "ms": 2,
       "tokens": 0,
       "models": [
         "basic"
@@ -1361,7 +1361,7 @@
         }
       ],
       "toolCalls": 2,
-      "ms": 5,
+      "ms": 3,
       "tokens": 0,
       "models": [
         "basic"
