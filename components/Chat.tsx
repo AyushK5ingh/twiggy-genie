@@ -1,5 +1,6 @@
 'use client';
 
+import { modelLabel } from '@/lib/model-label';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -162,7 +163,7 @@ export function Chat({ user, onChange, live, onOrder, onNew }: { user: Profile; 
       <div className="foot">
         <label><input type="checkbox" checked={speak} onChange={(e) => { setSpeak(e.target.checked); if (!e.target.checked && 'speechSynthesis' in window) speechSynthesis.cancel(); }} /> Read replies aloud</label>
         {messages.length > 0 && <button className="link" onClick={onNew}>New chat</button>}
-        {model && <span>{model === 'basic' ? 'Basic mode: no free AI model was available' : `Answered by ${model.split('/').slice(1).join('/') || model}`}</span>}
+        {model && <span>{model === 'basic' ? 'Basic mode: no free AI model was available' : `Answered by ${modelLabel(model)}`}</span>}
       </div>
     </main>
   );

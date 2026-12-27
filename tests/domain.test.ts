@@ -1,3 +1,4 @@
+import { modelLabel } from '../lib/model-label';
 import { describe, expect, it } from 'vitest';
 import dishes from '../data/dishes.json';
 import restaurants from '../data/restaurants.json';
@@ -89,4 +90,9 @@ describe('basic mode parsing', () => {
     expect(parseRequest('chicken biryani for two')).toMatchObject({ quantity: 2, query: 'chicken biryani' });
     expect(parseRequest('a dessert under 150')).toMatchObject({ cuisine: 'Desserts', max_price: 150, quantity: 1 });
   });
+});
+
+it('names the maker and the host of a model, and never guesses', () => {
+  expect(modelLabel('groq/openai/gpt-oss-20b')).toMatch(/OpenAI.*Groq/);
+  expect(modelLabel('custom/x')).toBe('custom/x');
 });

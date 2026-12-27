@@ -2,6 +2,7 @@
  * Runs the sample intents end to end over HTTP and grades them from the resulting cart and orders,
  * not from what the agent claims. Used by `npm run eval` and by the /evals page.
  */
+import { modelLabel } from './model-label';
 import { dietAllows, dishHasAllergen, type Diet } from './domain';
 
 export type Intent = {
@@ -160,7 +161,7 @@ export function toMarkdown(results: Result[]) {
     `| Time per reply | ${(s.p50_ms / 1000).toFixed(2)} s median, ${(s.p95_ms / 1000).toFixed(2)} s 95th percentile |`,
     `| Tokens per task | ${Math.round(s.tokens_per_task).toLocaleString('en-IN')} |`,
     '| Cost | ₹0 (free tiers) |',
-    `| Answered by | ${s.models.join(', ')} |`,
+    `| Answered by | ${s.models.map(modelLabel).join('; ')} |`,
     ...(failed.length ? ['', 'Failed tasks:', ...failed.map((r) => `- #${r.id} "${r.text}" (${[...r.failures, ...r.violations].join('; ')})`)] : []),
   ].join('\n');
 }
