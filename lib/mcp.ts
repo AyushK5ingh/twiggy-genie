@@ -50,7 +50,7 @@ export function createTwiggyServer(ctx: shop.Ctx) {
 
   server.registerTool('search_restaurants', {
     title: 'Search restaurants',
-    description: 'Find open restaurants in the user\'s city with dishes that are safe for them. Unsafe dishes are left out and counted in excluded_for_safety. `query` matches dish names, restaurant names and cuisines only, so use filters for price, spice and speed.',
+    description: 'Find open restaurants in the user\'s city with dishes that are safe for them. Unsafe dishes are left out and counted in excluded_for_safety. When nothing fits, warnings say why. `query` matches dish names, restaurant names and cuisines only, so use filters for price, spice and speed.',
     inputSchema: {
       query: z.string().max(100).optional().describe('Dish, restaurant or cuisine words, such as "paneer biryani"'),
       dishes: z.array(z.string().max(60)).max(4).optional().describe('Two to four dishes for one order, such as ["dal makhani", "jeera rice"]. Finds a restaurant that sells them all. Use this in place of query'),
