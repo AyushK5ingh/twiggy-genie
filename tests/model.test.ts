@@ -1,0 +1,78 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+type Json = any;
+
+/** A stand-in for a free provider: it "thinks" out loud, refuses replayed reasoning as Groq does, and can run out of quota. */
+let requests: Json[] = [];
+let quota = Infinity;
+let server: http.Server;
+
+const reply = (messages: Json[]) => {
+  const last = messages.at(-1);
+  if (last.role !== 'tool') return { call: ['search_restaurants', { query: 'dosa' }] };
+  const out = JSON.parse(last.content);
+  if (out.restaurants) return { call: ['add_to_cart', { dish_id: out.restaurants[0].matching_dishes[0].dish_id, quantity: 2 }] };
+  if (out.items && !out.confirmation_id) return { call: ['preview_order', {}] };
+  return { text: `Total ₹${out.total}. Reply yes to confirm.` };
+};
+
+beforeAll(async () => {
+  server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c)).on('end', () => {
+      const body = JSON.parse(raw);
+      requests.push(body);
+      if (requests.length > quota) return void res.writeHead(429, { 'content-type': 'application/json' }).end('{"error":{"message":"rate limit"}}');
+      if (raw.includes('reasoning_content')) return void res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":{"message":"reasoning_content is unsupported"}}');
+      const { call, text } = reply(body.messages) as Json;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const send = (delta: Json, finish_reason: string | null = null) => res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+      send({ role: 'assistant', reasoning: 'They want dosa.' });
+      if (call) send({ tool_calls: [{ index: 0, id: `c${requests.length}`, type: 'function', function: { name: call[0], arguments: JSON.stringify(call[1]) } }] });
+      else send({ content: text });
+      send({}, call ? 'tool_calls' : 'stop');
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, r));
+  Object.assign(process.env, { LLM_API_KEY: 'x', LLM_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, LLM_MODELS: 'mock' });
+});
+afterAll(() => { server.close(); });
+
+async function ask(text: string) {
+  const { createUser } = await import('../lib/auth');
+  const { runGenie } = await import('../lib/genie');
+  const { viewCart } = await import('../lib/commerce');
+  const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+  let out = '', model = '';
+  for await (const e of runGenie(user, [{ role: 'user', text }])) {
+    if (e.type === 'text') out += e.delta;
+    if (e.type === 'done') model = e.model;
+  }
+  return { out, model, cart: await viewCart({ user } as never) as Json };
+}
+
+describe('Genie with a model', () => {
+  it('finishes a task on a provider that refuses replayed reasoning and extra schema fields', async () => {
+    const r = await ask('two dosas please');
+    expect(r.model).toBe('custom/mock');
+    expect(r.cart.items).toHaveLength(1);
+    expect(requests).toHaveLength(4);
+    for (const t of requests[0].tools) {
+      expect(t.function.parameters).not.toHaveProperty('$schema');
+      expect(Object.keys(t.function.parameters.properties).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {
+    requests = []; quota = 2;
+    const r = await ask('two dosas please');
+    expect(r.model).toBe('basic');
+    expect(r.cart.items).toHaveLength(1);
+    expect(r.cart.items[0].quantity).toBe(2);
+    expect(r.out).toMatch(/Shall I place it/);
+  });
+});

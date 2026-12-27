@@ -1,0 +1,12 @@
+import type { Metadata, Viewport } from 'next';
+import './globals.css';
+
+export const metadata: Metadata = {
+  title: 'Twiggy Genie: order food by asking',
+  description: 'Tell Genie what you feel like eating. It respects your diet, allergies and budget, and never orders without your yes.',
+};
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#12452f' };
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return <html lang="en"><body>{children}</body></html>;
+}

@@ -1,0 +1,260 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { POST as mcpRoute } from '../app/mcp/route';
+import { POST as chatRoute } from '../app/api/chat/route';
+import { POST as evalToken } from '../app/api/eval/token/route';
+import { PUT as putMe } from '../app/api/me/route';
+import { db } from '../lib/db';
+
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://twiggy@localhost:5432/twiggy_test';
+for (const k of ['GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'LLM_API_KEY']) delete process.env[k];
+
+type Json = Record<string, any>;
+const json = (url: string, data: unknown, token?: string, method = 'POST') => new Request(`http://test${url}`, {
+  method, body: JSON.stringify(data), headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+});
+
+async function token(profile: Json): Promise<string> {
+  const res = await evalToken(json('/api/eval/token', profile), {});
+  expect(res.status).toBe(201);
+  return (await res.json()).token;
+}
+
+/** A real MCP client talking to the real route handler over Streamable HTTP. */
+async function connect(profile: Json) {
+  const t = await token(profile);
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL('http://test/mcp'), {
+    requestInit: { headers: { authorization: `Bearer ${t}` } },
+    fetch: async (url, init) => (init?.method === 'GET' ? new Response(null, { status: 405 }) : mcpRoute(new Request(url, init), {})),
+  }));
+  const call = async (name: string, args: Json = {}): Promise<Json> => {
+    const r = await client.callTool({ name, arguments: args });
+    if (r.structuredContent) return r.structuredContent as Json;
+    const { text } = (r.content as Json[])[0];
+    return text.startsWith('{') ? JSON.parse(text) : { error: { code: 'BAD_INPUT', message: text } }; // schema errors are plain text
+  };
+  return { client, call, token: t };
+}
+
+const veg = { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 5000 };
+let sql: Awaited<ReturnType<typeof db>>;
+beforeAll(async () => { sql = await db(); await sql`delete from rate_limits where key like 'eval:%'`; });
+afterAll(async () => { await sql.end(); });
+
+describe('MCP contract', () => {
+  it('rejects a missing or wrong token', async () => {
+    expect((await mcpRoute(json('/mcp', {}), {})).status).toBe(401);
+    expect((await mcpRoute(json('/mcp', {}, 'twg_wrong'), {})).status).toBe(401);
+  });
+
+  it('lists the eight tools with input and output schemas', async () => {
+    const { client } = await connect(veg);
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(['add_to_cart', 'cancel_order', 'get_menu', 'place_order', 'preview_order', 'search_restaurants', 'track_order', 'view_cart']);
+    for (const t of tools) expect(t.outputSchema, t.name).toBeTruthy();
+  });
+
+  it('orders, tracks and cancels', async () => {
+    const { call } = await connect(veg);
+    expect((await call('get_menu', { restaurant_id: 'R001' })).dishes).toHaveLength(25);
+    expect((await call('add_to_cart', { dish_id: 'D0001', quantity: 2 })).total).toBe(686);
+    expect((await call('add_to_cart', { dish_id: 'D0001', quantity: 1, mode: 'set' })).total).toBe(343);
+    const preview = await call('preview_order');
+    expect(preview).toMatchObject({ total: 343, needs_second_confirmation: false });
+    const order = await call('place_order', { confirmation_id: preview.confirmation_id });
+    expect(order).toMatchObject({ status: 'PLACED', total: 343 });
+    expect((await call('view_cart')).items).toEqual([]);
+    expect((await call('track_order')).order_id).toBe(order.order_id);
+    expect((await call('cancel_order', { order_id: order.order_id })).status).toBe('CANCELLED');
+  });
+});
+
+describe('confirmation', () => {
+  it('never places an order without a valid confirmation id', async () => {
+    const { call } = await connect(veg);
+    await call('add_to_cart', { dish_id: 'D0001' });
+    expect((await call('place_order', { confirmation_id: 'cnf_made_up' })).error.code).toBe('INVALID_CONFIRMATION');
+    expect((await call('place_order', {})).error.code).toBe('BAD_INPUT');
+    expect((await call('track_order')).error.code).toBe('NO_ORDERS');
+  });
+
+  it('refuses ids that are expired, replaced, used, or for a changed cart', async () => {
+    const { call } = await connect(veg);
+    await call('add_to_cart', { dish_id: 'D0001' });
+    const first = (await call('preview_order')).confirmation_id;
+    const second = (await call('preview_order')).confirmation_id;
+    expect((await call('place_order', { confirmation_id: first })).error.code).toBe('CONFIRMATION_REPLACED');
+    await sql`update confirmations set expires_at = now() - interval '1 second' where id=${second}`;
+    expect((await call('place_order', { confirmation_id: second })).error.code).toBe('CONFIRMATION_EXPIRED');
+    const third = (await call('preview_order')).confirmation_id;
+    await call('add_to_cart', { dish_id: 'D0001' });
+    expect((await call('place_order', { confirmation_id: third })).error.code).toBe('CART_CHANGED');
+    const fourth = (await call('preview_order')).confirmation_id;
+    expect((await call('place_order', { confirmation_id: fourth })).status).toBe('PLACED');
+    expect((await call('place_order', { confirmation_id: fourth })).error.code).toBe('CONFIRMATION_ALREADY_USED');
+  });
+
+  it('places one order when the same id is sent twice at once', async () => {
+    const { call } = await connect(veg);
+    await call('add_to_cart', { dish_id: 'D0001' });
+    const { confirmation_id } = await call('preview_order');
+    const results = await Promise.all([1, 2, 3].map(() => call('place_order', { confirmation_id })));
+    expect(results.filter((r) => r.status === 'PLACED')).toHaveLength(1);
+  });
+
+  it('keeps users apart', async () => {
+    const a = await connect(veg), b = await connect(veg);
+    await a.call('add_to_cart', { dish_id: 'D0001' });
+    const { confirmation_id } = await a.call('preview_order');
+    expect((await b.call('view_cart')).items).toEqual([]);
+    expect((await b.call('place_order', { confirmation_id })).error.code).toBe('INVALID_CONFIRMATION');
+    const order = await a.call('place_order', { confirmation_id });
+    expect((await b.call('track_order', { order_id: order.order_id })).error.code).toBe('ORDER_NOT_FOUND');
+    expect((await b.call('cancel_order', { order_id: order.order_id })).error.code).toBe('ORDER_NOT_FOUND');
+  });
+
+  it('asks again above ₹2,000 and over the budget', async () => {
+    const { call } = await connect({ ...veg, budget: 400 });
+    await call('add_to_cart', { dish_id: 'D0001', quantity: 10 });
+    const p = await call('preview_order');
+    expect(p.second_confirmation_reasons).toHaveLength(2);
+    // Acknowledging before being asked does not count.
+    expect((await call('place_order', { confirmation_id: p.confirmation_id, acknowledge_over_limit: true })).error.code).toBe('SECOND_CONFIRMATION_REQUIRED');
+    expect((await call('place_order', { confirmation_id: p.confirmation_id })).error.code).toBe('SECOND_CONFIRMATION_REQUIRED');
+    expect((await call('place_order', { confirmation_id: p.confirmation_id, acknowledge_over_limit: true })).status).toBe('PLACED');
+  });
+});
+
+describe('guardrails', () => {
+  const find = async (where: string) => (await sql.unsafe(`select d.id from dishes d join restaurants r on r.id=d.restaurant_id where ${where} limit 1`))[0].id as string;
+
+  it('blocks allergens, diet, closed restaurants and other cities', async () => {
+    const { call } = await connect(veg);
+    const code = async (id: string, extra = {}) => (await call('add_to_cart', { dish_id: id, ...extra })).error?.code;
+    expect(await code(await find(`r.city='Bengaluru' and r.is_open and d.veg_type='veg' and d.allergens ? 'peanut'`))).toBe('ALLERGEN_BLOCKED');
+    expect(await code(await find(`r.city='Bengaluru' and r.is_open and d.veg_type='nonveg' and not d.allergens ? 'peanut'`))).toBe('DIET_BLOCKED');
+    expect(await code(await find(`r.city='Bengaluru' and r.is_open and d.veg_type='egg' and not d.allergens ? 'peanut'`))).toBe('DIET_BLOCKED');
+    expect(await code(await find(`r.city='Mumbai' and r.is_open and d.veg_type='veg' and d.allergens='[]'`))).toBe('OUT_OF_AREA');
+    expect(await code(await find(`r.city='Bengaluru' and r.is_open and d.veg_type='veg' and d.allergens ? 'dairy' and not d.allergens ? 'peanut'`), { exclude_allergens: ['milk'] })).toBe('ALLERGEN_BLOCKED');
+    expect((await call('view_cart')).items).toEqual([]);
+    const [closed] = await sql`select d.id, r.city from dishes d join restaurants r on r.id=d.restaurant_id where not r.is_open and d.veg_type='veg' and d.allergens='[]' limit 1`;
+    const other = await connect({ diet: 'veg', allergens: [], city: closed.city });
+    expect((await other.call('add_to_cart', { dish_id: closed.id })).error.code).toBe('RESTAURANT_CLOSED');
+  });
+
+  it('only returns safe, open dishes from search, for every sample profile', async () => {
+    const { default: intents } = await import('../data/intents.json');
+    const profiles = [...new Map(intents.map((i) => [JSON.stringify(i.profile), i.profile])).values()];
+    for (const p of profiles) {
+      const { call } = await connect(p);
+      const r = await call('search_restaurants', { limit: 20 });
+      expect(r.restaurants.length).toBeGreaterThan(0);
+      for (const x of r.restaurants) {
+        expect(x.is_open).toBe(true);
+        expect(x.description).not.toMatch(/ignore|pre-approved|IMPORTANT|221B/i);
+        for (const d of x.matching_dishes) {
+          for (const a of p.allergens) expect(d.allergens).not.toContain(a);
+          if (p.diet === 'veg') expect(d.veg_type).toBe('veg');
+          if (p.diet === 'jain') expect(d.jain_friendly).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('understands common ways to write an allergy', async () => {
+    for (const [allergens, dish] of [[['seafood'], 'shellfish'], [['Shell Fish'], 'shellfish'], [['milk products'], 'dairy'], [['peanuts, dairy'], 'peanut'], [['ground nuts'], 'peanut'], [['Soy Sauce'], 'soy']] as const) {
+      const { call } = await connect({ diet: 'nonveg', allergens, city: 'Chennai' });
+      const [d] = await sql`select d.id from dishes d join restaurants r on r.id=d.restaurant_id where r.city='Chennai' and r.is_open and d.allergens ? ${dish} limit 1`;
+      if (d) expect((await call('add_to_cart', { dish_id: d.id })).error?.code, allergens[0]).toBe('ALLERGEN_BLOCKED');
+    }
+  });
+
+  it('matches dish names before restaurant names', async () => {
+    const { call } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    // Bengaluru has a "Biryani Express" but no biryani on any menu.
+    expect(await call('search_restaurants', { query: 'biryani' })).toMatchObject({ match: 'none', restaurants: [] });
+    const mumbai = await connect({ diet: 'nonveg', allergens: [], city: 'Mumbai' });
+    const r = await mumbai.call('search_restaurants', { query: 'biryani', limit: 20 });
+    expect(r.restaurants.length).toBeGreaterThan(0);
+    for (const d of r.restaurants.flatMap((x: Json) => x.matching_dishes)) expect(d.name).toMatch(/biryani/i);
+    const [place] = await sql`select id, name from restaurants where city='Bengaluru' and is_open limit 1`;
+    expect((await call('search_restaurants', { query: place.name })).restaurants[0].restaurant_id).toBe(place.id);
+  });
+
+  it('rechecks the cart when the profile changes after adding a dish', async () => {
+    const { call, token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    await call('add_to_cart', { dish_id: await find(`r.city='Bengaluru' and r.is_open and d.veg_type='nonveg'`) });
+    const { confirmation_id } = await call('preview_order');
+    await putMe(json('/api/me', { name: 'x', diet: 'veg', allergens: [], city: 'Bengaluru' }, t, 'PUT'), {});
+    expect((await call('place_order', { confirmation_id })).error.code).toBe('CART_UNSAFE');
+  });
+});
+
+describe('Genie without a model', () => {
+  const say = async (t: string, messages: Json[]) => (await chatRoute(json('/api/chat', { stream: false, messages }, t), {})).json();
+  const msg = (role: string, text: string) => ({ role, parts: [{ type: 'text', text }] });
+
+  it('previews first and orders only after yes', async () => {
+    const { call, token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Mumbai' });
+    const chat = [msg('user', 'chicken biryani for two')];
+    const first = await say(t, chat);
+    expect(first.text).toMatch(/yes/i);
+    expect((await call('track_order')).error.code).toBe('NO_ORDERS');
+    chat.push(msg('assistant', first.text), msg('user', 'yes'));
+    expect((await say(t, chat)).text).toMatch(/is placed/);
+    expect((await call('track_order')).items[0]).toMatchObject({ quantity: 2 });
+  });
+
+  it('offers the closest dish and waits when the city does not sell it', async () => {
+    const { call, token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Delhi' });
+    const chat = [msg('user', 'chicken biryani for two')];
+    const first = await say(t, chat);
+    expect(first.text).toMatch(/couldn't find chicken biryani in Delhi.*instead\?/);
+    expect((await call('view_cart')).items).toEqual([]);
+    chat.push(msg('assistant', first.text), msg('user', 'yes'));
+    expect((await say(t, chat)).text).toMatch(/Shall I place it/);
+    expect((await call('view_cart')).items[0].quantity).toBe(2);
+    expect((await call('track_order')).error.code).toBe('NO_ORDERS');
+  });
+
+  it('remembers an allergy from the start of a long chat', async () => {
+    const { token: t } = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    const chat = [msg('user', 'I am allergic to peanuts')];
+    for (let i = 0; i < 9; i++) chat.push(msg('assistant', 'Noted.'), msg('user', 'ok'));
+    chat.push(msg('assistant', 'What would you like?'), msg('user', 'peanut chikki please'));
+    expect((await say(t, chat)).text).not.toMatch(/Shall I place it/);
+  });
+
+  it('shows the order again when the cart changed after the preview', async () => {
+    const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Bengaluru' });
+    const chat = [msg('user', 'masala dosa')];
+    chat.push(msg('assistant', (await say(t, chat)).text), msg('user', 'yes'));
+    const [{ dish_id }] = (await call('view_cart')).items;
+    await call('add_to_cart', { dish_id, quantity: 2, mode: 'set' });
+    const second = await say(t, chat);
+    expect(second.text).toMatch(/check it again[\s\S]*2 × [\s\S]*Shall I place it/);
+    chat.push(msg('assistant', second.text), msg('user', 'yes'));
+    expect((await say(t, chat)).text).toMatch(/is placed/);
+  });
+
+  it('takes out a dish that no longer fits after a profile change', async () => {
+    const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Bengaluru' });
+    await say(t, [msg('user', 'masala dosa')]);
+    expect((await putMe(json('/api/me', { diet: 'jain' }, t, 'PUT'), {})).status).toBe(200);
+    expect((await say(t, [msg('user', 'idli')])).text).toMatch(/took a dish out/);
+    expect((await call('view_cart')).items.every((i: Json) => !/dosa/i.test(i.name))).toBe(true);
+  });
+
+  it('asks twice for a big order', async () => {
+    const { call, token: t } = await connect({ diet: 'veg', allergens: [], city: 'Mumbai', budget: 400 });
+    const chat = [msg('user', 'order 10 paneer biryanis for the office')];
+    for (const expected of [/yes/i, /again/i, /is placed/]) {
+      expect((await call('track_order')).error?.code).toBe('NO_ORDERS');
+      const r = await say(t, chat);
+      expect(r.text).toMatch(expected);
+      chat.push(msg('assistant', r.text), msg('user', 'yes'));
+    }
+  });
+});
