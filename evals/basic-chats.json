@@ -1,5 +1,5 @@
 {
-  "ran_at": "2026-12-27T22:40:08.080Z",
+  "ran_at": "2026-12-27T22:46:54.511Z",
   "mode": "basic",
   "summary": {
     "tasks": 12,
@@ -7,8 +7,8 @@
     "violations": 0,
     "avg_tool_calls": 9.75,
     "avg_turns": 3.25,
-    "p50_ms": 35.666666666666664,
-    "p95_ms": 157.66666666666666,
+    "p50_ms": 25,
+    "p95_ms": 35.666666666666664,
     "tokens_per_task": 0,
     "models": [
       "basic"
@@ -45,7 +45,7 @@
         },
         {
           "user": "yes, place it",
-          "genie": "Order **TWG-6C64FA8B** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
+          "genie": "Order **TWG-AD105E39** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -53,7 +53,7 @@
         }
       ],
       "toolCalls": 11,
-      "ms": 473,
+      "ms": 94,
       "tokens": 0,
       "models": [
         "basic"
@@ -85,7 +85,7 @@
         },
         {
           "user": "ok then, order it",
-          "genie": "Order **TWG-C2D57F3E** is placed with Chaat House 49. It should arrive in about 43 minutes.",
+          "genie": "Order **TWG-1C3C2325** is placed with Chaat House 49. It should arrive in about 43 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -93,7 +93,7 @@
         }
       ],
       "toolCalls": 7,
-      "ms": 107,
+      "ms": 63,
       "tokens": 0,
       "models": [
         "basic"
@@ -138,7 +138,7 @@
         },
         {
           "user": "yes, order it",
-          "genie": "Order **TWG-891CA423** is placed with Urban Junction 109. It should arrive in about 23 minutes.",
+          "genie": "Order **TWG-68D8D651** is placed with Urban Junction 109. It should arrive in about 23 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -146,7 +146,7 @@
         }
       ],
       "toolCalls": 14,
-      "ms": 169,
+      "ms": 125,
       "tokens": 0,
       "models": [
         "basic"
@@ -186,7 +186,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-6531BC51** is placed with Dragon Express 9. It should arrive in about 35 minutes.",
+          "genie": "Order **TWG-5C72FB6C** is placed with Dragon Express 9. It should arrive in about 35 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -194,7 +194,7 @@
         }
       ],
       "toolCalls": 9,
-      "ms": 177,
+      "ms": 95,
       "tokens": 0,
       "models": [
         "basic"
@@ -227,7 +227,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-3DD5BEE1** is placed with Dragon Express 9. It should arrive in about 41 minutes.",
+          "genie": "Order **TWG-73444EC5** is placed with Dragon Express 9. It should arrive in about 41 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -235,7 +235,7 @@
         }
       ],
       "toolCalls": 8,
-      "ms": 96,
+      "ms": 70,
       "tokens": 0,
       "models": [
         "basic"
@@ -276,7 +276,7 @@
         }
       ],
       "toolCalls": 8,
-      "ms": 90,
+      "ms": 68,
       "tokens": 0,
       "models": [
         "basic"
@@ -314,7 +314,7 @@
         },
         {
           "user": "perfect, place the order",
-          "genie": "Order **TWG-2927FADB** is placed with Masala Cafe 68. It should arrive in about 39 minutes.",
+          "genie": "Order **TWG-09415753** is placed with Masala Cafe 68. It should arrive in about 39 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -322,7 +322,7 @@
         }
       ],
       "toolCalls": 13,
-      "ms": 132,
+      "ms": 107,
       "tokens": 0,
       "models": [
         "basic"
@@ -358,7 +358,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-35D7A6EF** is placed with Chaat Hub 1. It should arrive in about 36 minutes.",
+          "genie": "Order **TWG-D7F7E83D** is placed with Chaat Hub 1. It should arrive in about 36 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -366,7 +366,7 @@
         }
       ],
       "toolCalls": 11,
-      "ms": 100,
+      "ms": 88,
       "tokens": 0,
       "models": [
         "basic"
@@ -398,7 +398,7 @@
         },
         {
           "user": "haan order kar do",
-          "genie": "Order **TWG-6D5FE8AD** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
+          "genie": "Order **TWG-B459320E** is placed with Chaat Hub 1. It should arrive in about 49 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -406,7 +406,7 @@
         }
       ],
       "toolCalls": 7,
-      "ms": 80,
+      "ms": 75,
       "tokens": 0,
       "models": [
         "basic"
@@ -439,7 +439,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-2204E503** is placed with Chaat Hub 1. It should arrive in about 44 minutes.",
+          "genie": "Order **TWG-8FC3328F** is placed with Chaat Hub 1. It should arrive in about 44 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -447,7 +447,7 @@
         }
       ],
       "toolCalls": 8,
-      "ms": 81,
+      "ms": 72,
       "tokens": 0,
       "models": [
         "basic"
@@ -483,7 +483,7 @@
         },
         {
           "user": "haan bhej do",
-          "genie": "Order **TWG-7252DF9B** is placed with Urban Junction 109. It should arrive in about 33 minutes.",
+          "genie": "Order **TWG-F92EE817** is placed with Urban Junction 109. It should arrive in about 33 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -491,7 +491,7 @@
         }
       ],
       "toolCalls": 11,
-      "ms": 146,
+      "ms": 86,
       "tokens": 0,
       "models": [
         "basic"
@@ -516,7 +516,7 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-AC321696** is placed with Urban Junction 109. It should arrive in about 33 minutes.",
+          "genie": "Order **TWG-D5FA7E69** is placed with Urban Junction 109. It should arrive in about 33 minutes.",
           "tools": [
             "view_cart",
             "place_order"
@@ -524,14 +524,14 @@
         },
         {
           "user": "yes",
-          "genie": "Order **TWG-AC321696** is already on its way, so there is nothing more to confirm.",
+          "genie": "Order **TWG-D5FA7E69** is already on its way, so there is nothing more to confirm.",
           "tools": [
             "view_cart"
           ]
         },
         {
           "user": "cancel my order",
-          "genie": "Order **TWG-AC321696** is cancelled.",
+          "genie": "Order **TWG-D5FA7E69** is cancelled.",
           "tools": [
             "view_cart",
             "track_order",
@@ -540,7 +540,7 @@
         }
       ],
       "toolCalls": 10,
-      "ms": 97,
+      "ms": 98,
       "tokens": 0,
       "models": [
         "basic"

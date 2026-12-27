@@ -413,7 +413,7 @@ describe('basic mode', () => {
     expect(await c.say('undo')).toMatch(/Kadai Paneer/);
     expect((await c.cart()).split(', ').sort()).toEqual(before.split(', ').sort());
     await c.say('remove the paneer');
-    await c.say('wait no keep the paneer, remove butter chicken instead');
+    expect(await c.say('wait no keep the paneer, remove butter chicken instead')).not.toMatch(/Should I leave/);
     expect(await c.cart()).toMatch(/^1 kadai paneer[^,]*$/);
   });
   it('compares two dishes, and does not add them', async () => {
@@ -494,5 +494,23 @@ describe('basic mode', () => {
     const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
     expect(await c.say('chicken biryani, not too spicy')).toMatch(/The mildest chicken biryani I can find has spice level \d of 5\. .*Would you like that instead\?$/);
     expect(await c.cart()).toBe('');
+  });
+  it('asks about a food that may be a limit, and takes no yes to the order before the answer', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Delhi' });
+    await c.say('2 butter chicken');
+    expect(await c.say('nuts = emergency room for my gf. serious wala mazak nahi')).toMatch(/^Your cart has 2 × Butter Chicken.*\n\nI’m not sure I read that right\. Should I leave \*\*peanut and tree nut\*\* out of this order\?$/s);
+    expect(await c.say('haan')).toMatch(/Nothing with peanut or tree nut, as asked for this cart/);
+    expect(await c.order()).toBeNull();
+    await c.say('yes');
+    expect(await c.order()).toBe('PLACED');
+    const d = await chat({ diet: 'nonveg', city: 'Delhi' });
+    expect(await d.say('prawns + me = hospital. learnt that the hard way in goa')).toMatch(/^I’m not sure I read that right\. Should I leave \*\*shellfish\*\* out/);
+    expect(await d.cart()).toBe('');
+    await d.say('yes'); await d.say('1 prawn curry');
+    expect(await d.cart()).toBe('');
+    const e = await chat({ diet: 'nonveg', city: 'Delhi' });
+    await e.say('2 butter chicken'); await e.say('kaju wali gravy mat bhejna');
+    expect(await e.say('no')).toMatch(/^OK\.\n\nHere's your order/);
+    expect(await e.say('kaju wali gravy mat bhejna')).not.toMatch(/Should I leave/); // asked once
   });
 });

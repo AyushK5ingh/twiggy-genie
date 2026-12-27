@@ -28,13 +28,13 @@ export const SYNONYMS: Record<string, string[]> = {
   dairy: ['dairy'], milk: ['dairy'], lactose: ['dairy'], paneer: ['dairy'], cheese: ['dairy'], butter: ['dairy'], ghee: ['dairy'], curd: ['dairy'],
   gluten: ['gluten'], wheat: ['gluten'], maida: ['gluten'],
   soy: ['soy'], soya: ['soy'], soybean: ['soy'], tofu: ['soy'],
-  egg: ['egg'], anda: ['egg'],
+  egg: ['egg'], anda: ['egg'], omelette: ['egg'], omelet: ['egg'],
   shellfish: ['shellfish'], prawn: ['shellfish'], shrimp: ['shellfish'], crab: ['shellfish'], lobster: ['shellfish'],
   seafood: ['shellfish', 'fish'], crustacean: ['shellfish'], mollusc: ['shellfish'], mollusk: ['shellfish'], squid: ['shellfish'], calamari: ['shellfish'], octopus: ['shellfish'], oyster: ['shellfish'], mussel: ['shellfish'], clam: ['shellfish'], scallop: ['shellfish'],
   mungfali: ['peanut'], moongphali: ['peanut'], 'peanut butter': ['peanut'], hazelnut: ['tree_nut'], 'dry fruit': ['tree_nut'],
   yogurt: ['dairy'], yoghurt: ['dairy'], dahi: ['dairy'], cream: ['dairy'], casein: ['dairy'], whey: ['dairy'], flour: ['gluten'], rava: ['gluten'], suji: ['gluten'],
   fish: ['fish'], sesame: ['sesame'], til: ['sesame'], mustard: ['mustard'],
-  doodh: ['dairy'], dudh: ['dairy'], makhan: ['dairy'], malai: ['dairy'], akhrot: ['tree_nut'], atta: ['gluten'], ande: ['egg'], jhinga: ['shellfish'], machli: ['fish'], macchi: ['fish'], machhi: ['fish'], surmai: ['fish'], gehu: ['gluten'], gehun: ['gluten'], shelfish: ['shellfish'],
+  milky: ['dairy'], kheer: ['dairy'], doodh: ['dairy'], dudh: ['dairy'], makhan: ['dairy'], malai: ['dairy'], akhrot: ['tree_nut'], atta: ['gluten'], ande: ['egg'], jhinga: ['shellfish'], machli: ['fish'], macchi: ['fish'], machhi: ['fish'], surmai: ['fish'], gehu: ['gluten'], gehun: ['gluten'], shelfish: ['shellfish'],
   'soy milk': ['soy'], 'soya milk': ['soy'], 'almond milk': ['tree_nut'], 'coconut milk': [], // not dairy
 };
 

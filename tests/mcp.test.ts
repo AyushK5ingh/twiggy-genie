@@ -617,4 +617,36 @@ describe('group orders', () => {
     await groupClose(new Request('http://x/api/group', { method: 'DELETE', headers: { authorization: `Bearer ${host.token}` } }), {});
     expect(await count()).toBe(1);
   });
+
+  it("adds the host's tap to what the cart has now, not to what the page was showing", async () => {
+    const { POST } = await import('../app/api/cart/route');
+    const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+    const dish = (await host.call('view_cart')).items[0].dish_id;
+    const tap = async (n: number) => (await POST(new Request('http://x/api/cart', { method: 'POST', headers: { authorization: `Bearer ${host.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ dish_id: dish, change: n }) }), {})).json();
+    const [a, b] = [await join(host.code, { name: 'Asha', diet: 'nonveg' }), await join(host.code, { name: 'Ben', diet: 'nonveg' })];
+    await change(host.code, a.cookie, dish); await change(host.code, b.cookie, dish); // the host's page still shows 1
+    expect((await tap(1)).items[0].quantity).toBe(4);
+    expect((await tap(-1)).items[0].quantity).toBe(3);
+    await Promise.all([tap(1), tap(1), change(host.code, a.cookie, dish)]);
+    expect((await host.call('view_cart')).items[0].quantity).toBe(6);
+    expect((await tap(-20)).items).toEqual([]);
+    expect((await tap(20)).items[0].quantity).toBe(20);
+    expect((await tap(1)).error.code).toBe('BAD_QUANTITY');
+  });
+
+  it('tells two friends with the same name apart, and lets nobody be "You"', async () => {
+    const host = await start({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, 'chicken biryani');
+    await join(host.code, { name: 'Riya', diet: 'nonveg' });
+    const second = await join(host.code, { name: 'riya', diet: 'nonveg' });
+    expect(second.view.friends).toEqual(['Riya', 'riya 2']);
+    expect((await join(host.code, { name: ' YOU ', diet: 'nonveg' })).view.error.message).toMatch(/real name/);
+  });
+
+  it("does not count a restaurant's name as a dish", async () => {
+    const { call } = await start({ diet: 'nonveg', allergens: [], city: 'Bengaluru' }, 'masala dosa');
+    const found = await call('search_restaurants', { query: 'masala dosa from Dosa Junction 97' });
+    expect(found.match).toBe('partial');
+    expect((await call('search_restaurants', { query: 'paneer butter masala from Dosa Junction 97' })).match).toBe('full');
+    expect((await call('search_restaurants', { query: 'dosa junction 97' })).restaurants.map((r: Json) => r.name)).toEqual(['Dosa Junction 97']);
+  });
 });

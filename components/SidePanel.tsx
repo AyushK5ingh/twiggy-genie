@@ -29,40 +29,42 @@ export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, or
 }) {
   const [error, setError] = useState('');
   // Quick taps show at once and are saved together, one request at a time, so none is lost while the server answers.
-  const [wanted, setWanted] = useState<Record<string, number>>({});
+  // They are kept as "one more" and "one less", not as a new number: a friend may have added the same dish a second ago.
+  const [taps, setTaps] = useState<Record<string, number>>({});
   const unsaved = useRef(new Map<string, number>());
   const timer = useRef(0);
   const queue = useRef(Promise.resolve(true));
   useEffect(() => () => clearTimeout(timer.current), []);
   const save = () => (queue.current = queue.current.then(async () => {
     try {
-      let next: Cart | undefined;
       while (unsaved.current.size) {
-        const [dish_id, quantity] = unsaved.current.entries().next().value!;
+        const [dish_id, change] = unsaved.current.entries().next().value!;
         unsaved.current.delete(dish_id);
-        next = await api<Cart>('/api/cart', 'POST', { dish_id, quantity, mode: 'set' });
+        if (!change) continue;
+        setCart(await api<Cart>('/api/cart', 'POST', { dish_id, change }));
+        setTaps((t) => ({ ...t, [dish_id]: (t[dish_id] ?? 0) - change }));
       }
-      if (next) setCart(next);
       return true;
     } catch (e) {
       unsaved.current.clear();
       setError((e as Error).message);
       await api<Cart>('/api/cart').then(setCart).catch(() => {});
+      setTaps({});
       return false;
-    } finally { setWanted(Object.fromEntries(unsaved.current)); }
+    }
   }));
   const checkOut = async () => { clearTimeout(timer.current); if (await save()) onCheckout(); };
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (covers) back.current?.focus(); }, [covers]);
-  const change = (dish_id: string, quantity: number) => {
+  const change = (dish_id: string, by: 1 | -1) => {
     setError('');
-    setWanted((w) => ({ ...w, [dish_id]: quantity }));
-    unsaved.current.set(dish_id, quantity);
+    setTaps((t) => ({ ...t, [dish_id]: (t[dish_id] ?? 0) + by }));
+    unsaved.current.set(dish_id, (unsaved.current.get(dish_id) ?? 0) + by);
     clearTimeout(timer.current);
     timer.current = window.setTimeout(save, 250);
   };
   // Names and shares follow the quantities shown here, so they match the total while a tap is still being saved.
-  const items = (cart?.items ?? []).map((i) => { const quantity = wanted[i.dish_id] ?? i.quantity; return { ...i, quantity, line_total: i.unit_price * quantity, added_by: group?.items.find((g) => g.dish_id === i.dish_id)?.added_by ?? [] }; }).filter((i) => i.quantity > 0);
+  const items = (cart?.items ?? []).map((i) => { const quantity = i.quantity + (taps[i.dish_id] ?? 0); return { ...i, quantity, line_total: i.unit_price * quantity, added_by: group?.items.find((g) => g.dish_id === i.dish_id)?.added_by ?? [] }; }).filter((i) => i.quantity > 0);
   const by = (i: (typeof items)[number]) => portions(i, '').filter((p) => p.id).map((p) => p.name).join(', ');
   return (
     <aside id="side" className={open ? 'side open' : 'side'} aria-label="Cart and orders" {...(covers && { role: 'dialog', 'aria-modal': true })}>
@@ -77,9 +79,9 @@ export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, or
                 <Mark type={i.veg_type} />
                 <span className="name">{i.name}<small>{rupees(i.line_total)}{by(i) && ` · ${by(i)}`}</small></span>
                 <span className="stepper">
-                  <button onClick={() => change(i.dish_id, i.quantity - 1)} aria-label={`One less ${i.name}`}>−</button>
+                  <button onClick={() => change(i.dish_id, -1)} aria-label={`One less ${i.name}`}>−</button>
                   <span aria-live="polite">{i.quantity}</span>
-                  <button onClick={() => change(i.dish_id, i.quantity + 1)} disabled={i.quantity >= 20} aria-label={`One more ${i.name}`}>+</button>
+                  <button onClick={() => change(i.dish_id, 1)} disabled={i.quantity >= 20} aria-label={`One more ${i.name}`}>+</button>
                 </span>
               </li>
             ))}

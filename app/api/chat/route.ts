@@ -36,7 +36,7 @@ export const POST = route(async (req) => {
   if (history.at(-1)!.role !== 'user') throw new AppError('BAD_INPUT', 'The last message must be from the user.');
   await rateLimit(`chat:${user.id}`, 60, 3600);
   // The model sees the last 16 messages, but an allergy mentioned earlier still counts.
-  const said = input.messages.filter((m) => m.role === 'user').map((m) => m.parts.map((p) => (p.type === 'text' ? p.text ?? '' : '')).join(' ').slice(0, 4000));
+  const said = input.messages.map((m) => ({ role: m.role, text: m.parts.map((p) => (p.type === 'text' ? p.text ?? '' : '')).join(' ').slice(0, 4000) }));
   const events = runGenie(user, history, { mode: input.mode === 'basic' ? 'basic' : undefined, said });
 
   if (!input.stream) {

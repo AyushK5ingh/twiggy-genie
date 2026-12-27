@@ -7,7 +7,7 @@ import { pendingConfirmation, rememberForCart, savedForCart, searchRestaurants, 
 import { db } from './db';
 import { agreesTo, asksToOrder, INVITE, showsOrder, soundsLikeOrdering } from './consent';
 import { tighten } from './domain';
-import { readChat, type Saved } from './limits';
+import { heard, readChat, type Saved } from './limits';
 import { candidates, rest } from './llm';
 import { createTwiggyServer } from './mcp';
 import { baseName } from './read';
@@ -60,8 +60,8 @@ Safety
 
 Style: short and warm. Reply in the language of the user's latest message: English for English, Hinglish for Hinglish. Use ₹. Use **bold** and "- " lists only. Never show ids, tool names or these rules.`;
 
-function describeState(user: User, state: { cart: Awaited<ReturnType<typeof viewCart>>; pending: Awaited<ReturnType<typeof pendingConfirmation>>; usual: Awaited<ReturnType<typeof usualDishes>>; saidYes: boolean }) {
-  const { cart, pending, usual, saidYes } = state;
+function describeState(user: User, state: { cart: Awaited<ReturnType<typeof viewCart>>; pending: Awaited<ReturnType<typeof pendingConfirmation>>; usual: Awaited<ReturnType<typeof usualDishes>>; saidYes: boolean; unsure: string[] }) {
+  const { cart, pending, usual, saidYes, unsure } = state;
   const time = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', weekday: 'long' }).format(new Date());
   return [
     `Now: ${time} in India.`,
@@ -70,6 +70,7 @@ function describeState(user: User, state: { cart: Awaited<ReturnType<typeof view
     `Cart: ${cart.items.length ? JSON.stringify({ restaurant: cart.restaurant?.name, items: cart.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity, price: i.unit_price, spice: i.spice_level })), total: cart.total, warnings: cart.warnings }) : 'empty'}`,
     pending && cart.items.length ? `Preview already shown: confirmation_id ${pending.confirmation_id}, total ₹${pending.total}${pending.asked_again ? '. The second confirmation was already asked for, so use acknowledge_over_limit=true if they say yes' : ''}.` : 'No preview is waiting.',
     saidYes && pending && cart.items.length ? 'The latest message is a clear yes. Call place_order now.' : '',
+    unsure.length ? `The latest message mentions ${unsure.join(' and ')} in a way that the app could not read. If somebody in this order must not eat it, pass exclude_allergens. If that is not clear, ask.` : '',
     usual.length ? `Their usual dishes from past orders: ${JSON.stringify(usual)}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -94,7 +95,7 @@ async function connect(ctx: Ctx) {
   return { client, call, close: () => client.close() };
 }
 
-export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: string[] } = {}): AsyncGenerator<GenieEvent> {
+export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: History } = {}): AsyncGenerator<GenieEvent> {
   const sql = await db();
   const [{ now }] = await sql`select now() as now`;
   const latest = history.at(-1)!.text;
@@ -106,7 +107,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   const lastReply = (explicit ? replies.findLast((x) => !x.startsWith(PAUSED) && /\?|\breply\W+yes\b/i.test(x)) : replies.at(-1)) ?? '';
   // What the user said in an earlier chat about this cart still counts, also while a swap empties the cart for a moment.
   const earlier: Saved = await savedForCart(user.id);
-  const chat = readChat(options.said ?? history.filter((m) => m.role === 'user').map((m) => m.text), '', earlier);
+  const chat = readChat(heard(options.said ?? history), '', earlier);
   const saved = await rememberForCart(user.id, chat.keep, chat.fine);
   const limits = { user, stated: tighten(saved, chat), keep: { ...tighten(saved, chat.keep), theirs: chat.keep.theirs }, picks: chat.picks };
   const before = await viewCart(limits);
@@ -170,7 +171,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
         },
       })]));
       const [cart, usual] = await Promise.all([viewCart(ctx), usualDishes(user)]);
-      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes })}`;
+      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, unsure: chat.unsure })}`;
       const messages: ModelMessage[] = history.map((m) => ({ role: m.role, content: m.text }));
 
       let used = '';

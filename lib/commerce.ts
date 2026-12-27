@@ -123,7 +123,8 @@ const isNumber = (w = '') => /^\d+$/.test(w);
 function namedAt(r: Restaurant, wanted: string[]) {
   const title = words(r.name).filter((w) => !isNumber(w));
   const at = wanted.findIndex((_, i) => title.every((w, k) => wanted[i + k] === w));
-  return { at, next: at < 0 ? undefined : wanted[at + title.length] };
+  const next = at < 0 ? undefined : wanted[at + title.length];
+  return { at, next, end: at + title.length + Number(isNumber(next) && words(r.name).includes(next!)) };
 }
 const hasCuisine = (r: Restaurant, cuisine: string) => r.cuisine.toLowerCase().includes(cuisine.trim().toLowerCase());
 
@@ -133,13 +134,18 @@ function matches({ restaurants, dishes }: CityMenu, user: User, c: Constraints, 
   const excluded = { allergen: 0, diet: 0, examples: [] as { dish: string; reason: string }[] };
   let closed = 0;
   const hits: Hit[] = [];
+  // "biryani" must not match every dish at "Biryani Express", so a restaurant's name counts only when it is given in full.
+  // Its words are used up by that: "masala dosa from Dosa Junction" still has to find a masala dosa there.
+  const left = new Map([...restaurants.values()].map((r) => {
+    const { at, end } = namedAt(r, wanted);
+    return [r.id, at < 0 ? wanted : [...wanted.slice(0, at), ...wanted.slice(end)]] as const;
+  }));
 
   for (const d of dishes) {
     const r = restaurants.get(d.restaurant_id)!;
     const name = new Set(words(d.name));
-    // "biryani" must not match every dish at "Biryani Express", so a restaurant's name counts only when it is given in full.
-    const place = new Set([...words(r.cuisine), ...(namedAt(r, wanted).at >= 0 ? words(r.name) : [])]);
-    const anywhere = wanted.length ? wanted.filter((w) => name.has(w) || place.has(w)).length / wanted.length : 1;
+    const cuisine = new Set(words(r.cuisine)), rest = left.get(r.id)!;
+    const anywhere = wanted.length ? (wanted.length - rest.length + rest.filter((w) => name.has(w) || cuisine.has(w)).length) / wanted.length : 1;
     if (anywhere === 0) continue;
     const score = anywhere + (wanted.length && wanted.every((w) => name.has(w)) ? 1 : 0);
     if (f.cuisine && !hasCuisine(r, f.cuisine)) continue;
@@ -398,12 +404,14 @@ function assertOrderable(r: Restaurant, user: User) {
   if (r.city !== user.city) throw new AppError('OUT_OF_AREA', `${r.name} is in ${r.city} and cannot deliver to ${user.city}.`, 409);
 }
 
-export type AddInput = { dish_id: string; quantity?: number; mode?: 'add' | 'set'; replace_cart?: boolean; exclude_allergens?: string[] };
+export type AddInput = { dish_id: string; quantity?: number; mode?: 'add' | 'set'; replace_cart?: boolean; exclude_allergens?: string[];
+  /** One more or one less than the cart has at that moment, whatever number the page was showing. */
+  change?: number };
 
 /** `friend` is set when a guest in a group order adds the dish. The dish and their name on it are saved together, or not at all. */
 export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string; code: string }) {
   const sql = await db();
-  const { mode = 'add', quantity = 1 } = input;
+  let { mode = 'add', quantity = 1 } = input;
   const userId = ctx.user.id;
   const add: Saved = { ...tighten(tighten(NO_LIMITS, ctx.keep), { allergens: newAllergens(ctx, input.exclude_allergens) }), theirs: ctx.keep?.theirs };
   // Saved first, on its own: if this dish is refused below, the allergy must still count for the dishes already in the cart.
@@ -416,6 +424,11 @@ export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string
     const [dish] = await tx<Dish[]>`select * from dishes where id=${input.dish_id.trim().toUpperCase()}`;
     if (!dish) throw new AppError('DISH_NOT_FOUND', `No dish has the id ${input.dish_id}.`, 404);
 
+    if (input.change != null) {
+      const [now] = await tx<{ quantity: number }[]>`select quantity from cart_items where user_id=${userId} and dish_id=${dish.id}`;
+      mode = 'set';
+      quantity = Math.max(0, (now?.quantity ?? 0) + input.change);
+    }
     if (mode === 'set' && quantity === 0) {
       await tx`delete from cart_items where user_id=${userId} and dish_id=${dish.id}`;
     } else {
