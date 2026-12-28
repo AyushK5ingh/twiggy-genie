@@ -1,5 +1,6 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from 'ai';
 import { z } from 'zod';
+import { asks } from '@/lib/asks';
 import { requireUser } from '@/lib/auth';
 import type { History } from '@/lib/basic';
 import { rateLimit } from '@/lib/db';
@@ -55,18 +56,26 @@ export const POST = route(async (req) => {
     async execute({ writer }) {
       let textId = '';
       let n = 0;
+      let reply = '';
+      let refused = false; // Genie wanted to add a stand-in for a missing dish, and has to offer it first
       const endText = () => { if (textId) { writer.write({ type: 'text-end', id: textId }); textId = ''; } };
       for await (const e of events) {
         if (e.type === 'text') {
           if (!textId) { textId = `text-${n++}`; writer.write({ type: 'text-start', id: textId }); }
+          reply += e.delta;
           writer.write({ type: 'text-delta', id: textId, delta: e.delta });
         } else if (e.type === 'tool-start') {
           endText();
           writer.write({ type: 'tool-input-available', toolCallId: e.id, toolName: e.name, input: e.input, dynamic: true });
         } else if (e.type === 'tool-end') {
+          const code = (e.output as any)?.error?.code;
+          if (code === 'SUBSTITUTE_NEEDS_YES') refused = true;
+          else if (e.name === 'preview_order' && !code) refused = false;
           writer.write({ type: 'tool-output-available', toolCallId: e.id, output: e.output, dynamic: true });
         } else {
           endText();
+          const ask = asks(reply, refused);
+          if (ask) writer.write({ type: 'data-ask', data: ask });
           writer.write({ type: 'data-model', data: { model: e.model, usage: e.usage } });
         }
       }
