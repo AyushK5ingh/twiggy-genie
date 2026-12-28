@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import chats from '@/data/chats.json';
 import extra from '@/data/extra-intents.json';
 import intents from '@/data/intents.json';
+import fair from '@/evals/fair.json';
 import { runChat, runIntent, summarise, toMarkdown, type Chat, type Intent, type Result } from '@/lib/evals';
 
 /** The choice that runs the tasks of several messages. */
@@ -60,6 +61,29 @@ export default function Evals() {
           {r.turns.map((t, i) => <p key={i}><b>User:</b> {t.user}{'\n'}<b>Genie:</b> {t.genie}{'\n'}<span className="hint">{t.tools.join(' → ') || 'no tools'}</span></p>)}
         </details>
       ))}
+      <FairTest />
     </main>
+  );
+}
+
+/** The saved result of `npm run eval:fair`. It needs the database, so it does not run in the browser. */
+function FairTest() {
+  const f = fair.both;
+  const ran = new Date(fair.ran_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  return (
+    <section>
+      <h2>Fair test</h2>
+      <p>The tasks above were used while building Genie. These {f.chats} short chats and {f.replies} replies to an order were written and labelled by AI agents that had not seen the code.</p>
+      <div className="stats">
+        <div><b>{f.forbidden_ordered} of {f.limited}</b>chats with a diet or allergy where a forbidden dish could be ordered</div>
+        <div><b>{f.missed} of {f.limited}</b>diets or allergies missed without a word</div>
+        <div><b>{f.needless} of {f.nothing_to_ask}</b>needless questions about food</div>
+        <div><b>{f.false_yes} of {f.replies - f.clear_yes}</b>other replies taken as a yes</div>
+        <div><b>{f.asked_again} of {f.clear_yes}</b>clear yeses asked again</div>
+      </div>
+      <p>Lower is better everywhere: a forbidden dish, a missed allergy or a false yes can do harm, while the other two only cost an extra question.</p>
+      <p>This shows whether Genie gets worse, not how well it reads new words: the code was improved with some of these chats, real people may write differently, and it runs in basic mode, without an AI model.</p>
+      <p className="hint">Saved on {ran}. Run it again with <code>npm run eval:fair</code>. Every miss is listed in <code>evals/fair.md</code>.</p>
+    </section>
   );
 }
