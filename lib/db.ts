@@ -83,13 +83,15 @@ create table if not exists group_picks (
 `;
 
 const CART_LIMITS = `alter table carts add column if not exists stated jsonb not null default '{}'; alter table carts add column if not exists stops text[] not null default '{}'`;
+// Where the order goes, saved once, so that a later change in the profile does not move the map of an order that is on its way.
+const ORDER_HOME = 'alter table orders add column if not exists home jsonb';
 
 async function migrateAndSeed(sql: Sql) {
   await seed(sql);
-  const [{ groups, limits }] = await sql`select to_regclass('public.group_picks') is not null as groups,
-    exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'carts' and column_name = 'stops') as limits`;
-  if (groups && limits) return;
-  await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(727001)`; await tx.unsafe(GROUP_TABLES); await tx.unsafe(CART_LIMITS); });
+  const [{ groups, columns }] = await sql`select to_regclass('public.group_picks') is not null as groups,
+    (select count(*)::int from information_schema.columns where table_schema = 'public' and (table_name, column_name) in (('carts', 'stated'), ('carts', 'stops'), ('orders', 'home'))) as columns`;
+  if (groups && columns === 3) return;
+  await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(727001)`; await tx.unsafe(GROUP_TABLES); await tx.unsafe(CART_LIMITS); await tx.unsafe(ORDER_HOME); });
 }
 
 /** The allergies of every friend in the host's open group, without names. Used wherever a user is loaded. */

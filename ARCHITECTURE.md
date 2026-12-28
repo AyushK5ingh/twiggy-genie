@@ -112,6 +112,7 @@ erDiagram
 - **A restaurant's name counted as a dish.** "Masala dosa from Dosa Junction 97" put a paneer butter masala in the cart, because "masala" was in the dish and "dosa" in the restaurant. The restaurant's words are now used up by the restaurant, and the rest has to be found on its menu.
 - **The host's + button could delete a friend's food.** The page sent the number it wanted, such as 2, while friends had just made it 3. It now sends "one more", and the server adds that to what the cart has at that moment.
 - **Free providers disagree on details.** Some refuse a model's own reasoning when it is sent back, or tools without parameters. Genie now sends the plainest form to all of them.
+- **A yes could race a tap in the menu.** With a slow network, + and then "Yes" sent the yes before the cart was saved. Sending a message now waits for every unsaved tap. If a save fails, the message is not sent and the page says so.
 
 ## Next
 

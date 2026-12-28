@@ -26,6 +26,8 @@ export type Ctx = {
   /** Holds only for dishes that are still being chosen: "something veg", "my friend is Jain". It never makes a dish in the cart unsafe. */
   picks?: Partial<Constraints>;
   turn?: { startedAt: Date; affirmative: boolean };
+  /** A tap on − took the last dish out. Limits said for this cart must hold for the next dish too. */
+  tap?: boolean;
   /** The chat request this is part of. After Stop it changes nothing more. */
   run?: string;
 };
@@ -98,6 +100,10 @@ export async function holdLimits(userId: string, said: Saved) {
   const sql = await db();
   await sql`update carts set stated=${sql.json({ ...limits, hold: true })} where user_id=${userId} and not exists (select 1 from cart_items where user_id=${userId})`;
 }
+
+const holdIfEmpty = (tx: Tx, userId: string) =>
+  tx`update carts set stated = case when coalesce(stated->>'diet', 'nonveg') <> 'nonveg' or jsonb_array_length(coalesce(stated->'allergens', '[]')) > 0
+    then (stated - 'budget') || '{"hold":true}' else '{}' end where user_id=${userId} and not exists (select 1 from cart_items where user_id=${userId})`;
 
 /** An empty cart has no limits of its own. */
 export const forgetIfEmpty = (sql: Tx, userId: string) =>
@@ -481,7 +487,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string
       }
     }
     if (mode === 'set' || input.replace_cart) await trimPicks(tx, userId);
-    await forgetIfEmpty(tx, userId);
+    await (ctx.tap ? holdIfEmpty : forgetIfEmpty)(tx, userId);
     const { lines, restaurant } = await readCart(tx, userId);
     return cartView(ctx, await currentLimits(tx, ctx), lines, restaurant);
   });

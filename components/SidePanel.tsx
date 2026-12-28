@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { portions, split } from '@/lib/split';
-import { api, rupees, type Cart, type Group, type Order } from './api';
+import { api, rupees, type Group, type Order } from './api';
 import { Mark, Route } from './Route';
+import type { Basket } from './useCart';
 
 const owed = (shares: { name: string; amount: number }[]) => shares.map((s) => `${s.name} ${rupees(s.amount)}`).join(', ');
+
+export const Plus = () => <svg className="plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
 
 export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) => void }) {
   const [error, setError] = useState('');
@@ -24,54 +27,17 @@ export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) 
   );
 }
 
-export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, orders, onOrder, group, onGroup }: {
-  open: boolean; covers: boolean; onClose: () => void; onCheckout: () => void; cart: Cart | null; setCart: (c: Cart) => void; orders: Order[]; onOrder: (o: Order) => void; group: Group | null; onGroup: (open: boolean) => Promise<void>;
+export function SidePanel({ open, covers, onClose, onCheckout, onMenu, basket, orders, onOrder, group, onGroup }: {
+  open: boolean; covers: boolean; onClose: () => void; onCheckout: (byKey: boolean) => Promise<void>; onMenu: () => void; basket: Basket; orders: Order[]; onOrder: (o: Order) => void; group: Group | null; onGroup: (open: boolean) => Promise<void>;
 }) {
-  const [error, setError] = useState('');
-  // Quick taps show at once and are saved together, one request at a time, so none is lost while the server answers.
-  // They are kept as "one more" and "one less", not as a new number: a friend may have added the same dish a second ago.
-  const [taps, setTaps] = useState<Record<string, number>>({});
-  const unsaved = useRef(new Map<string, number>());
-  const timer = useRef(0);
-  const queue = useRef(Promise.resolve(true));
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const save = () => (queue.current = queue.current.then(async () => {
-    try {
-      while (unsaved.current.size) {
-        const [dish_id, change] = unsaved.current.entries().next().value!;
-        unsaved.current.delete(dish_id);
-        if (!change) continue;
-        setCart(await api<Cart>('/api/cart', 'POST', { dish_id, change }));
-        setTaps((t) => ({ ...t, [dish_id]: (t[dish_id] ?? 0) - change }));
-      }
-      return true;
-    } catch (e) {
-      unsaved.current.clear();
-      setError((e as Error).message);
-      await api<Cart>('/api/cart').then(setCart).catch(() => {});
-      setTaps({});
-      return false;
-    }
-  }));
+  const { cart, change, error } = basket;
   // A slow save must not let a second tap check out twice.
   const [leaving, setLeaving] = useState(false);
-  const checkOut = async () => {
-    if (leaving) return;
-    setLeaving(true); clearTimeout(timer.current);
-    if (await save()) onCheckout();
-    setLeaving(false);
-  };
+  const checkOut = async (byKey: boolean) => { if (leaving) return; setLeaving(true); await onCheckout(byKey); setLeaving(false); };
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (covers) back.current?.focus(); }, [covers]);
-  const change = (dish_id: string, by: 1 | -1) => {
-    setError('');
-    setTaps((t) => ({ ...t, [dish_id]: (t[dish_id] ?? 0) + by }));
-    unsaved.current.set(dish_id, (unsaved.current.get(dish_id) ?? 0) + by);
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(save, 250);
-  };
   // Names and shares follow the quantities shown here, so they match the total while a tap is still being saved.
-  const items = (cart?.items ?? []).map((i) => { const quantity = i.quantity + (taps[i.dish_id] ?? 0); return { ...i, quantity, line_total: i.unit_price * quantity, added_by: group?.items.find((g) => g.dish_id === i.dish_id)?.added_by ?? [] }; }).filter((i) => i.quantity > 0);
+  const items = basket.items.map((i) => ({ ...i, added_by: group?.items.find((g) => g.dish_id === i.dish_id)?.added_by ?? [] }));
   const by = (i: (typeof items)[number]) => portions(i, '').filter((p) => p.id).map((p) => p.name).join(', ');
   return (
     <aside id="side" className={open ? 'side open' : 'side'} aria-label="Cart and orders" {...(covers && { role: 'dialog', 'aria-modal': true })}>
@@ -93,14 +59,15 @@ export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, or
               </li>
             ))}
           </ul>
+          <button className="quiet more-dishes" onClick={onMenu}><Plus />Add more from {cart.restaurant?.name}</button>
           <div className="row total"><b>Total</b><b>{rupees(items.reduce((s, i) => s + i.line_total, 0))}</b></div>
           {cart.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
-          <button className="primary" onClick={checkOut} aria-disabled={leaving}>{leaving ? 'One moment…' : 'Check out'}</button>
+          <button className="primary" onClick={(e) => checkOut(e.detail === 0)} aria-disabled={leaving}>{leaving ? 'One moment…' : 'Check out'}</button>
           <p className="hint">Genie shows you the final order and waits for your yes.</p>
           <Friends group={group && { ...group, items }} onGroup={onGroup} />
         </>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert">{error.message}</p>}
       {orders.length > 0 && <><h2>Orders</h2>{orders.slice(0, 4).map((o) => <Tracker key={o.order_id} order={o} onOrder={onOrder} />)}</>}
     </aside>
   );

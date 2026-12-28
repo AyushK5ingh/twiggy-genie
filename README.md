@@ -37,17 +37,19 @@ Everything in this table is built and running on the live site.
 | M6 Evals | `npm run eval` or the `/evals` page: `lib/evals.ts` |
 | G1 Streaming and tool trace | Tap a step in the chat to see its input and output |
 | G2 "My usual" | Taken from real past orders, not from the model's memory |
-| G3 Live tracking | Server-sent events, pushed into the chat |
+| G3 Live tracking | Server-sent events, pushed into the chat, with the ride on a small map. Direction and distance are real, the streets are drawn and the ride is simulated: `lib/map.ts`, `lib/ride.ts` |
 | Bonus: group orders | Friends add dishes from a shared link, no account needed: `lib/group.ts`, `components/GroupPage.tsx` |
+| Bonus: the restaurant's menu | Add a side with one tap. Only dishes that fit everyone's limits, and Genie still asks for your yes: `lib/menu.ts`, `components/Menu.tsx` |
 | Bonus: dishes on the home screen | Open now, near you, inside your diet, allergies and budget: `lib/home.ts`, `components/GoodNow.tsx` |
 | Bonus: voice, Hinglish, time of day | Voice in and out where the browser supports it, Hinglish requests, suggestions by time of day |
+| Bonus: install it like an app | Manifest and icons, no service worker: orders and chats are never stored for offline use: `app/manifest.ts` |
 
 ## Order with friends
 
 Ask for a dish, then press **Order with friends** and share the link. A friend opens it, gives a name, diet and allergies, and adds dishes from the same restaurant.
 
 - Everyone's allergies apply to the whole order, in the chat and for MCP clients too. If a dish already in the cart is unsafe for a new friend, the order is refused until it is removed.
-- Friends cannot see your address or anyone else's allergies. They can remove only what they added.
+- Friends cannot see your address or anyone else's allergies. After you order, the map shows friends who joined how far your area is from the restaurant and in which direction. They can remove only what they added.
 - Only you can place the order. If a friend changes the cart after the preview, Genie has to show it again.
 - A link works for 3 hours or until you order, for up to 10 friends. If you go on without them, their dishes leave the cart too.
 

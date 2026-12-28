@@ -1,16 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import type { MenuDish } from '@/lib/menu';
 import { portions, split } from '@/lib/split';
 import { api, rupees } from './api';
+import { hiddenNote, MenuList } from './MenuList';
 import { ALLERGENS, DIETS } from './ProfileFields';
+import type { Ride } from '@/lib/map';
 import { Mark, Route } from './Route';
 
 type View = {
   host: string; open: boolean; me: { id: string; name: string } | null; friends: string[]; restaurant: string | null; hidden: number;
   items: { dish_id: string; name: string; quantity: number; veg_type: string; unit_price: number; added_by: { member_id: string; name: string; quantity: number }[] }[];
-  order: { status: string; minutes_left: number; restaurant: string } | null;
-  menu: { dish_id: string; name: string; price: number; veg_type: string; spice_level: number }[];
+  order: { status: string; minutes_left: number; restaurant: string; ride?: Ride } | null;
+  menu: MenuDish[];
 };
 
 /** What a friend sees after opening a group link. No account needed. */
@@ -43,7 +46,7 @@ export function GroupPage({ code }: { code: string }) {
           <section className="card stack">
             <h1>{view.host === 'Your friend' ? 'Your order is in' : `${view.host} placed the order`}</h1>
             <p>{view.order.restaurant}{view.order.status === 'DELIVERED' ? ' has delivered your food. Enjoy!' : view.order.status === 'CANCELLED' ? ': this order was cancelled.' : `, about ${view.order.minutes_left} minutes away.`}</p>
-            {view.order.status !== 'CANCELLED' && <><Route status={view.order.status} />{share}</>}
+            {view.order.status !== 'CANCELLED' && <><Route status={view.order.status} ride={view.order.ride} every={4.4} />{share}</>}
           </section>
         ) : !view.open ? <section className="card stack"><h1>This group order is closed</h1><p>Ask {view.host === 'Your friend' ? 'your friend' : view.host} for a new link.</p></section> : !view.me ? (
           <form className="card" onSubmit={(e) => { e.preventDefault(); act('/join', { name, diet, allergens: avoid }); }}>
@@ -58,16 +61,9 @@ export function GroupPage({ code }: { code: string }) {
           <>
             <section className="stack">
               <h1>{view.restaurant ?? 'Almost ready'}</h1>
-              <p className="hint">{view.restaurant ? `Hi ${view.me.name}. Every dish here fits your diet and everyone’s allergies.${view.hidden ? ` ${view.hidden} dishes are hidden because they don’t.` : ''}` : `${view.host} hasn’t chosen a restaurant yet. This page updates by itself.`}</p>
+              <p className="hint">{view.restaurant ? `Hi ${view.me.name}. Every dish here fits your diet and everyone’s allergies.${view.hidden ? ` ${hiddenNote(view.hidden)}` : ''}` : `${view.host} hasn’t chosen a restaurant yet. This page updates by itself.`}</p>
             </section>
-            <ul className="lines menu">
-              {view.menu.map((d) => (
-                <li key={d.dish_id}><Mark type={d.veg_type} /><span className="name">{d.name}<small>{rupees(d.price)}{d.spice_level >= 3 ? ' · spicy' : ''}</small></span>
-                  {mine(d.dish_id) > 0 ? (
-                    <span className="stepper"><button disabled={busy} onClick={() => act('/items', { dish_id: d.dish_id, change: -1 })} aria-label={`One less ${d.name}`}>−</button><span aria-live="polite">{mine(d.dish_id)}</span><button disabled={busy} onClick={() => act('/items', { dish_id: d.dish_id, change: 1 })} aria-label={`One more ${d.name}`}>+</button></span>
-                  ) : <button className="quiet" disabled={busy} onClick={() => act('/items', { dish_id: d.dish_id, change: 1 })} aria-label={`Add ${d.name}`}>Add</button>}</li>
-              ))}
-            </ul>
+            <MenuList dishes={view.menu} count={mine} onChange={(dish_id, change) => act('/items', { dish_id, change })} busy={busy} />
             {view.items.length > 0 && (
               <section className="card stack shared">
                 <h2>The order so far</h2>

@@ -4,11 +4,11 @@ import { api, rupees, type Profile } from './api';
 import { Food } from './Food';
 import { Mark } from './Route';
 
-const and = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] ?? '');
+export const and = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] ?? '');
 /** Three backgrounds, so that a row of dishes does not look like six times the same picture. */
 const tone = (kind: string) => (/^(?:rice|curry|noodles|thali|fish|dish)$/.test(kind) ? 'warm' : /^(?:sweet|chaat|snack|bhaji|roll)$/.test(kind) ? 'plum' : '');
 /** What the server checked: "All veg, without peanut and up to ₹500." */
-function checkedLine({ diet, allergens, budget, unlabelled = [] }: { diet: string; allergens: string[]; budget: number | null; unlabelled?: string[] }) {
+export function checkedLine({ diet, allergens, budget, unlabelled = [] }: { diet: string; allergens: string[]; budget: number | null; unlabelled?: string[] }) {
   const names = (l: string[]) => l.map((a) => a.replaceAll('_', ' '));
   const all = [
     ...({ veg: ['veg'], jain: ['Jain'], eggetarian: ['veg or egg'] }[diet] ?? []),

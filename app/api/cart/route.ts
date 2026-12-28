@@ -11,6 +11,6 @@ const Item = z.object({
 export const GET = route(async (req) => Response.json(await viewCart({ user: await requireUser(req) })));
 export const POST = route(async (req) => {
   const user = await requireUser(req);
-  return Response.json(await addToCart({ user }, Item.parse(await body(req))));
+  return Response.json(await addToCart({ user, tap: true }, Item.parse(await body(req))));
 });
 export const DELETE = route(async (req) => Response.json(await clearCart({ user: await requireUser(req) })));

@@ -66,10 +66,13 @@ The version submitted on 27 December is commit `dfe2f4b`. Everything below was b
   Reading more sentences was the wrong direction. `lib/cancel.ts` now matches a few clear requests as a whole, and every other sentence gets the question with a button for each order, in AI mode too. All stopped requests are remembered, not only the last one. A dish named after a list keeps the listed price only if the message says nothing else.
   Verified: 466 tests, 174 of them about what a message cancels. All 292 sentences of the reviewer's list: only clear requests cancel. The reviewer's 14 cases with a stand-in model that tries to cancel: three clear yeses work, nothing else is cancelled. 46 of 46 basic evals, 12 of 12 conversations, the fair test unchanged, all browser walkthroughs, and a database made by the submitted version upgraded with its cart. Not verified: with a real AI model, on Vercel, or on a real phone.
 
+- [x] **Browse a restaurant's menu from the order card.** "See the menu" opens the restaurant's dishes that fit everyone's limits, with + and −. A tap changes the cart but never orders: Genie shows the new order and asks again. A message waits until the last tap is saved, so a yes cannot mean an older cart.
+- [x] **Live tracking on a small map.** Restaurant, home and rider, moved by the same order stages. Direction and distance come from the data. The streets are drawn and the ride is simulated, and the card says "Demo ride".
+- [x] **Install it like an app.** A manifest and icons. No offline page: it would need a service worker, and an ordering app that shows old carts offline does more harm than good.
+  Verified for all three: 486 tests, 46 of 46 basic evals, 12 of 12 conversations, and all browser walkthroughs with a new one for the menu and the map, at 360 and 1280 pixels, in dark mode and with the default text size at up to 32 px. Not verified: with a real AI model, on Vercel, on a real phone, or an actual install on a home screen.
+
 ## Open, best first
 
-- [ ] **Browse a restaurant's menu from the order card.** "See the menu" next to the restaurant's name, with only dishes that fit, and + to add one. Today a user has to know what to ask for. (value 5 of 5, effort 3 of 5)
-- [ ] **Live tracking on a small map.** A drawn map with the restaurant, the home area and the rider between them, moved by the same order stages. It must say that the ride is simulated. (value 4 of 5, effort 2 of 5)
-- [ ] **Install it like an app.** A manifest, icons and a start page that works offline with a plain message. (value 3 of 5, effort 1 of 5)
 - [ ] **Order again in one tap.** Past orders with their date and total, and a button that checks today's price, opening and the user's limits before it fills the cart. (value 3 of 5, effort 2 of 5)
 - [ ] **Show on the site which model answers when the first one is out of quota.** The label exists per reply. The /evals page could say that Groq or basic mode took over, and why. (value 2 of 5, effort 2 of 5)
+- [ ] **A clearer answer when nothing fits.** Say which limit removed the most dishes, such as the budget or the time, with a button that loosens only that one. Never an allergy. (value 3 of 5, effort 2 of 5)

@@ -8,7 +8,9 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { api, rupees, type Cart, type Group, type Order, type Profile } from './api';
 import { GoodNow } from './GoodNow';
 import { Mark, Route } from './Route';
-import { Friends } from './SidePanel';
+import type { Place } from './Menu';
+import { Friends, Plus } from './SidePanel';
+import type { Basket } from './useCart';
 
 type Any = Record<string, any>;
 
@@ -77,13 +79,14 @@ function Steps({ parts }: { parts: Any[] }) {
 }
 
 /** The order as Genie will place it. Built from the tool result, so it is always exact, whatever the model writes. */
-function OrderCard({ order }: { order: Any }) {
+function OrderCard({ order, onMenu }: { order: Any; onMenu?: (from: Place) => void }) {
   return (
     <article className="slip" aria-label="Order to confirm">
       <header><b>{order.restaurant.name}</b><span>{order.eta_minutes} min</span></header>
       <ul className="lines">{order.items.map((i: Any) => <li key={i.dish_id}><Mark type={i.veg_type} /><span className="name">{i.quantity} × {i.name}</span><span>{rupees(i.line_total)}</span></li>)}</ul>
       <div className="row total"><b>Total</b><b>{rupees(order.total)}</b></div>
       <p className="hint">To {order.deliver_to}. Checked: {order.checked_for.join(', ')}.</p>
+      {onMenu && <button className="quiet more-dishes" onClick={() => onMenu(order.restaurant)}><Plus />See the menu</button>}
     </article>
   );
 }
@@ -143,12 +146,15 @@ function useVoice(onText: (t: string) => void) {
   return { supported: Boolean(Speech), listening, toggle };
 }
 
-export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup, onLoggedOut, ask, onAsked, edits, covered, cart, orders, onLost, onEdit, onPanel }: { covered: boolean; onEdit: () => void; onPanel: () => void; orders: Order[]; cart: Cart | null; onLost: (heard: string) => void; onLoggedOut: () => void; ask: string; onAsked: () => void; edits: number; news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<{ cart: Cart; orders: Order[] }>; live: Order[]; onOrder: (o: Order) => void; onNew: () => void }) {
+export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup, onLoggedOut, ask, onAsked, edits, covered, basket, orders, onLost, onEdit, onPanel, onMenu }: { covered: boolean; onEdit: () => void; onPanel: () => void; onMenu: (from: Place) => void; orders: Order[]; basket: Basket; onLost: (heard: string) => void; onLoggedOut: () => void; ask: { text: string; byKey: boolean } | null; onAsked: () => void; edits: number; news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<{ cart: Cart; orders: Order[] }>; live: Order[]; onOrder: (o: Order) => void; onNew: () => void }) {
+  /** The cart as the user sees it, with the taps that are still being saved. */
+  const cart = basket.cart && { ...basket.cart, items: basket.items, total: basket.items.reduce((s, i) => s + i.line_total, 0) };
   const [input, setInput] = useState('');
   const [speak, setSpeak] = useState(false);
   const [saved] = useState(() => savedChat(user));
   const [updates, setUpdates] = useState<Update[]>(saved.updates);
   const end = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   const count = useRef(0);
   const lost = useRef(() => {});
@@ -159,7 +165,9 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   const [stopped, setStopped] = useState(false);
   const [checking, setChecking] = useState(false);
   const [trouble, setTrouble] = useState('');
-  const begin = () => { sent.current = { run: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, state: stateOf(cart, orders) }; setStopped(false); setTrouble(''); };
+  const newestOrders = useRef(orders);
+  newestOrders.current = orders;
+  const begin = () => { sent.current = { run: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, state: stateOf(basket.now.current, newestOrders.current) }; setStopped(false); setTrouble(''); };
   const transport = useMemo(() => new DefaultChatTransport({ api: '/api/chat', body: () => ({ run: sent.current.run }) }), []);
   const { messages, sendMessage, status, error, stop, regenerate } = useChat({
     messages: saved.messages,
@@ -180,14 +188,39 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   lost.current = () => onLost(words(messages));
   // Genie was still answering when the page went away.
   useEffect(() => { if (saved.messages.at(-1)?.role === 'user') onLost(words(saved.messages)); }, []); // eslint-disable-line
-  const busy = status === 'submitted' || status === 'streaming';
-  const send = (text: string) => { if (text.trim() && !busy) { begin(); sendMessage({ text: text.trim() }); setInput(''); } };
+  const said = messages.filter((m) => m.role === 'user').length;
+  const asked = useRef(said);
+  asked.current = said;
+  const [arrived, setArrived] = useState<{ id: string; said: number }>();
+  /** A tap on + comes first, or a "yes" right after it would order without it. If it cannot be saved, nothing is sent. */
+  const [saving, setSaving] = useState(false);
+  const [unsent, setUnsent] = useState('');
+  const sending = useRef(false);
+  const busy = status === 'submitted' || status === 'streaming' || saving;
+  const send = async (text: string) => {
+    if (!text.trim() || busy || sending.current) return;
+    sending.current = true; setUnsent('');
+    if (basket.saving) setSaving(true);
+    const problem = await basket.save();
+    sending.current = false; setSaving(false);
+    if (problem) return setUnsent(`Your last change was not saved, so this was not sent. ${problem.message}`);
+    begin(); sendMessage({ text: text.trim() }); setInput('');
+  };
+  const byKey = useRef(false); // a button was used from the keyboard, so the focus has to go on to what comes next
   const voice = useVoice((t) => send(t));
 
   // Saved when a message is sent too, or a refresh right after a yes would bring the Yes button back.
   useEffect(() => { if ((status === 'ready' || status === 'submitted') && messages.length) saveChat(user, messages, updates, sent.current); }, [status, messages, updates, user]);
-  useEffect(() => { if (ask && !busy) { begin(); sendMessage({ text: ask }); onAsked(); } }, [ask, busy, sendMessage, onAsked]); // eslint-disable-line
-  useEffect(() => { if (!messages.length && !updates.length) return; end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || !scrolled.current ? 'auto' : 'smooth' }); scrolled.current = true; }, [messages, updates, status, live.map((o) => o.status).join(), group?.code]);
+  useEffect(() => { if (ask && !busy) { byKey.current = ask.byKey; send(ask.text); onAsked(); } }, [ask, busy, onAsked]); // eslint-disable-line
+  // The end of the chat, or the top of an order that is waiting for a yes: nobody should say yes to a total that is out of sight.
+  useEffect(() => {
+    if (!messages.length) return; // the live order and its news are at the top there
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches || !scrolled.current ? 'auto' : 'smooth';
+    scrolled.current = true;
+    const card = question?.about === 'order' && [...log.current!.querySelectorAll('.msg.assistant')].at(-1)?.querySelector('.slip');
+    if (card && end.current!.getBoundingClientRect().bottom - card.getBoundingClientRect().top > log.current!.clientHeight - 40) card.scrollIntoView({ block: 'start', behavior });
+    else end.current?.scrollIntoView({ block: 'end', behavior });
+  }, [messages, updates, status, live.map((o) => o.status).join(), group?.code]); // eslint-disable-line
 
   const told = useRef(news.length);
   useEffect(() => {
@@ -206,10 +239,11 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
         onOrder(o);
         const last = stages.current[id];
         if (last && last !== o.status) {
-          const line = { ACCEPTED: 'accepted your order', PREPARING: 'is cooking your food', OUT_FOR_DELIVERY: 'has handed your food to the rider', DELIVERED: '’s order has been delivered. Enjoy!' }[o.status];
+          const line = { ACCEPTED: 'accepted your order', PREPARING: 'is cooking your food', OUT_FOR_DELIVERY: 'has handed your food to the rider', DELIVERED: '’s order has been delivered.' }[o.status];
           if (line) setUpdates((u) => [...u, { after: count.current, text: `${o.restaurant.name}${line.startsWith('’') ? '' : ' '}${line}` }]);
         }
         stages.current[id] = o.status;
+        if (last && o.status === 'DELIVERED') setArrived({ id, said: asked.current });
         if (['DELIVERED', 'CANCELLED'].includes(o.status)) source.close();
       };
       return source;
@@ -245,8 +279,11 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   // The same after a refresh, or when another tab changed it: the last card must match the cart. An empty cart has nothing to say yes to.
   const card = messages.flatMap((m) => m.parts as Any[]).findLast((p) => p.toolName === 'preview_order' && p.output?.confirmation_id)?.output;
   const comparable = last?.id === compared && cart;
-  const nothing = question?.about === 'order' && comparable && !cart.items.length;
-  const outdated = comparable && card ? inCart(card) !== inCart(cart) : edits !== editsSeen || updates.some((u) => u.after === messages.length && u.text.includes(' added '));
+  const nothing = question?.about === 'order' && comparable && !cart.items.length && !basket.saving;
+  const outdated = basket.saving || (comparable && card ? inCart(card) !== inCart(cart) : edits !== editsSeen || updates.some((u) => u.after === messages.length && u.text.includes(' added ')));
+  /** The one order card that can still change: the latest, until it is ordered or its cart is emptied. */
+  const newest = messages.findLastIndex((m) => (m.parts as Any[]).some((p) => p.output?.confirmation_id || (p.toolName === 'place_order' && p.output?.order_id)));
+  const current = cart?.items.length || newest === messages.length - 1 ? newest : -1;
   const model = last?.parts?.find((p: Any) => p.type === 'data-model')?.data.model as string | undefined;
   // A second tap on a dish card must not land on the Yes that has just appeared in the same place. Nobody reads an order in less than a second.
   const [readable, setReadable] = useState('');
@@ -254,7 +291,6 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   useEffect(() => { if (!asking) return; const wait = setTimeout(() => setReadable(asking), 1000); return () => clearTimeout(wait); }, [asking]);
   const answers = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
-  const byKey = useRef(false); // a button was used from the keyboard, so the focus has to go on to what comes next
   useEffect(() => { if (!busy && byKey.current) { byKey.current = false; (answers.current ?? box.current)?.focus(); } }, [busy, asking]);
   const pressed = (text: string, e: React.MouseEvent) => { byKey.current = e.detail === 0; send(text); };
   /** A tap sends the same words that somebody could type. */
@@ -262,13 +298,17 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
     const early = main && readable !== asking;
     return <button key={label + text} className={main ? 'yes' : undefined} aria-disabled={early || undefined} onClick={(e) => { if (!early) pressed(text, e); }}>{label}</button>;
   };
-  const tracker = live.slice(0, 2).map((o) => <section key={o.order_id} className="slip track" aria-label="Live order"><header><b>{o.restaurant.name}</b><span>{o.minutes_left} min left</span></header><Route status={o.status} /></section>);
+  // An order that has just arrived stays until the next message, so that nobody misses it. Each new stage is announced in the chat, so the ticking minutes stay quiet.
+  // One map is enough, and none while Genie waits for an answer: the order in question comes first.
+  const tracker = [...live.slice(0, 2), ...orders.filter((o) => o.order_id === arrived?.id && arrived.said === said && o.status === 'DELIVERED')].map((o, i) => <section key={o.order_id} className="slip track" aria-label="Live order" aria-live="off">
+    <header><b>{o.restaurant.name}</b><span>{o.status === 'DELIVERED' ? 'Enjoy your meal!' : `${o.minutes_left} min left`}</span></header><Route status={o.status} ride={i || question ? undefined : o.ride} /></section>);
   const updatesAt = (i: number) => updates.filter((u) => u.after === i).map((u, k) => <p key={`${i}-${k}`} className="update" role="status">{u.text}</p>);
 
   return (
     <main className="chat" inert={covered}>
-      <div className="log" aria-live={messages.length ? 'polite' : 'off'}>
-        {messages.length === 0 && tracker}
+      <div ref={log} className="log" aria-live={messages.length ? 'polite' : 'off'}>
+        {/* In an empty chat, news about a live order stands next to it at the top, not below the dishes. */}
+        {messages.length === 0 && <>{tracker}{updatesAt(0)}</>}
         {messages.length === 0 && (
           <div className="empty">
             <div className="hello"><svg className="bowl" viewBox="0 0 64 64" aria-hidden="true"><path className="steam" d="M22 29c-5-6 5-8 0-15" /><path className="steam" d="M33 29c-5-6 5-8 0-15" /><path className="steam" d="M44 29c-5-6 5-8 0-15" /><path d="M9 36h46a23 17 0 0 1-46 0Z" fill="#f4b52e" /></svg>
@@ -291,13 +331,14 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
                 const before = parts.slice(0, j).findLast((x) => x.type === 'dynamic-tool' || (x.type === 'text' && x.text.trim()));
                 const until = parts.findIndex((x, k) => k > j && x.type === 'text' && x.text.trim());
                 const run = parts.slice(j, until < 0 ? undefined : until).filter((x) => x.type === 'dynamic-tool');
-                return <Fragment key={j}>{before?.type !== 'dynamic-tool' && <Steps parts={run} />}{j === card && <OrderCard order={p.output} />}</Fragment>;
+                return <Fragment key={j}>{before?.type !== 'dynamic-tool' && <Steps parts={run} />}{j === card && <OrderCard order={p.output} onMenu={i === current ? onMenu : undefined} />}</Fragment>;
               })}
             </div>
           </Fragment>
         ))}
-        {updatesAt(messages.length)}
-        {status === 'submitted' && <p className="thinking"><i /><i /><i />Genie is thinking</p>}
+        {messages.length > 0 && updatesAt(messages.length)}
+        {(status === 'submitted' || saving) && <p className="thinking"><i /><i /><i />{saving ? 'Saving your cart' : 'Genie is thinking'}</p>}
+        {unsent && !busy && <p className="error" role="alert">{unsent}</p>}
         {refused && <p className="error" role="alert">{refused.code === 'UNAUTHENTICATED' ? 'You’ve been logged out.' : refused.message}{' '}
           {refused.code === 'UNAUTHENTICATED' ? <button className="link" onClick={onLoggedOut}>Log in</button> : refused.code !== 'RATE_LIMITED' && retry('Try again')}</p>}
         {unanswered && <p className="error" role="status">{stopped ? 'Stopped.' : 'Genie didn’t get to answer.'}{' '}{retry('Ask again')}</p>}
