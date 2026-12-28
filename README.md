@@ -130,6 +130,7 @@ npm run db:setup         # creates the tables and loads 120 restaurants and 3,00
 npm run dev
 npm run eval -- --pause 4          # with a model
 npm run eval -- --mode basic       # without one
+npm run eval:fair                  # chats by agents that had not seen the code, no key or server needed, see evals/fair.md
 TEST_DATABASE_URL=postgres://... npm test
 ```
 

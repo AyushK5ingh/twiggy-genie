@@ -151,6 +151,7 @@ dialog::backdrop { background: rgb(8 20 14 / .55); }
 
 .evals { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 4rem; display: grid; gap: 1rem; }
 .evals h1 { font-size: 1.8rem; letter-spacing: -.02em; }
+.evals section { display: grid; gap: .8rem; margin-top: 1rem; padding-top: 1.4rem; border-top: 1px solid var(--line); } .evals h2 { font-size: 1.2rem; }
 .controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; } .controls .primary { width: auto; } .controls select { width: auto; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; }
 .stats div { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .9rem; } .stats b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
