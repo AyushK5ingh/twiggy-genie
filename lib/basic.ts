@@ -629,7 +629,8 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   const live = (o: any) => !o.error && !['DELIVERED', 'CANCELLED'].includes(o.status);
   // "Is my order cancelled?" asks how the newest order stands. It cancels nothing, so it is answered before anything can.
   if (IS_CANCELLED.test(history.at(-1)!.text)) {
-    const [o] = (await call('__orders', {})).orders ?? [];
+    const all: any[] = (await call('__orders', {})).orders ?? [], [o] = all; // the newest first
+    if (all.length > 1) return `${all.slice(0, 3).map((x) => `Order **${x.order_id}** (${whatIn(x)}) is ${x.status === 'CANCELLED' ? 'cancelled' : STATUS[x.status]}.`).join('\n\n')}${aside}`;
     if (o) return `${o.status === 'CANCELLED' ? `Yes, order **${o.order_id}** is cancelled.` : `No, order **${o.order_id}** is ${STATUS[o.status]}.`}${aside}`;
   }
   if (/\b(?:anything|something|it|that|this|order|ho gaya|hua)\b.*\b(?:ordered|placed|booked|confirmed|done|order (?:hua|ho gaya))\b/.test(t) && asking) {
@@ -644,7 +645,7 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   const stop = readCancel(history.at(-1)!.text, mayCancel, items, lastReply);
   if (stop.do === 'no') return `I haven’t cancelled anything. To cancel, say **cancel my order**. You can do that until the restaurant starts cooking.${then}`;
   if (stop.do === 'ask') return which();
-  if (stop.do === 'part') return stop.order.can_cancel ? `Your order is already placed, with ${whatIn(stop.order)}. I can’t take one dish out, only cancel all of it. If you want that, say **cancel order ${stop.order.order_id}**.${then}` : `${tooLate(stop.order)}${then}`;
+  if (stop.do === 'part') return stop.order.can_cancel ? `Your order is already placed, with ${whatIn(stop.order)}. I can’t take one dish out, only cancel all of it. If you want that, say **cancel order ${stop.order.order_id}**.${aside}` : `${tooLate(stop.order)}${aside}`;
   if (stop.do === 'cancel') {
     const lines: string[] = [];
     let done = 0;

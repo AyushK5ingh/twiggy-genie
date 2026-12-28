@@ -73,7 +73,7 @@ The version submitted on 27 December is commit `dfe2f4b`. Everything below was b
 
 - [x] **A check of the menu and map version, which stopped it too.** With one order placed and a new dish in the cart, a yes to "Do you want to cancel this order?" was taken for the cart. "Should I cancel?" and "cancel policy" emptied a cart. After a friend removed the last dish, the menu forgot an allergy that the host had said in the chat.
   A yes now answers the question that was asked, a cart is emptied only by a clear request, and the allergy stays. A request that hangs ends after 15 seconds, and a message is never sent before the last tap is saved. The answer to "is my order cancelled?" comes from the order.
-  Verified: 514 tests, 46 of 46 basic evals, 12 of 12 conversations, the fair test unchanged, all browser walkthroughs, and a cart save that never answers, in a browser. One walkthrough about a friend adding dishes at the same moment failed once and then passed five times. Not verified: with a real AI model, on Vercel, or on a real phone.
+  Verified: 515 tests, 46 of 46 basic evals, 12 of 12 conversations, the fair test unchanged, all browser walkthroughs, and a cart save that never answers, in a browser. One walkthrough about a friend adding dishes at the same moment failed once and then passed five times. Not verified: with a real AI model, on Vercel, or on a real phone.
 
 ## Open, best first
 

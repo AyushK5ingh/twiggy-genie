@@ -728,6 +728,7 @@ describe('what a release review found', () => {
     expect(await d.states()).toEqual(['PLACED', 'PLACED']);
     expect(await d.say('cancel the second order')).toMatch(/Masala Dosa/);
     expect(await d.states()).toEqual(['PLACED', 'CANCELLED']);
+    expect(await a.say('did you cancel my order')).toMatch(/Masala Dosa.*is placed and not cancelled.*Pav Bhaji.*is cancelled/s);
     await e.say('cancel both orders');
     expect(await e.states()).toEqual(['CANCELLED', 'CANCELLED']);
   });
@@ -749,6 +750,14 @@ describe('what a release review found', () => {
     const d = await chat();
     await d.say('show me 3 dosas'); 
     expect(await d.say('masala dosa without onion')).toMatch(/note|can’t pass/i);
+  });
+  it('does not offer a yes for the cart right after a question about one dish of a placed order', async () => {
+    const c = await chat();
+    await c.say('masala dosa and medu vada'); await c.say('yes'); await c.say('pav bhaji');
+    const reply = await c.say('cancel the medu vada from my order');
+    expect(reply).toMatch(/only cancel all of it/); expect(reply).not.toMatch(/Reply \*\*yes\*\*/);
+    await c.say('yes');
+    expect(await c.cart()).toMatch(/pav bhaji/);
   });
   it('changes nothing after the user has pressed Stop, and the next message works again', async () => {
     const c = await chat();
