@@ -356,7 +356,7 @@ const EXACTLY = '(?:(?:an?|100 ?%|cent percent|only|pure|strict|strictly|both|al
 const NOT_BOTH = '\\b(?!\\s*(?:and|or|,|/|&|aur)?\\s*non\\b)';
 /** "I'm vegetarian", "sneha is pure veg", "hum log veg hai". Whose diet it is comes from `who`. */
 const IS_VEG = new RegExp(`(?:\\b(?:am|is|are|eats?|been|turned|became|went|gone|going)|'?\\b(?:m|s|re))\\s+${EXACTLY}${DIET_WORD}${NOT_BOTH}|(?:^|[.!?] ?)${EXACTLY}${DIET_WORD}(?= (?:since|for (?:\\d+|a|many|the last) |all my life|by birth))|\\bim\\s+${EXACTLY}${DIET_WORD}${NOT_BOTH}`, 'g');
-const VEG_HAI = new RegExp(`\\b${DIET_WORD}(?:\\s+(?:hi|food|khana|log|wale|people|family))*\\s+(?:hu|hun|hoon|hai|hain|hein|h|khat[aei]\\b|khaenge|khayenge)\\b(?!\\s*(?:kya|\\?))|\\b(?:main|mai|hum(?: log| sab| dono)?)\\s+${EXACTLY}${DIET_WORD}(?=\\s*(?:$|[.,;!]))|\\b(?:dono|sab|sabhi)\\s+(?:log\\s+)?${EXACTLY}${DIET_WORD}(?=\\s*(?:$|[.,;!]))|\\bfollow\\w*\\s+(?:an?\\s+)?${DIET_WORD}|(?:^|[.,;!?]\\s*)${EXACTLY}${DIET_WORD}\\s+here\\b|(?:^|[.,;!?]\\s*)(?:(?:hum|we|we're|and|aur)\\s+)*(?:sab|sabhi|saare|all|both|dono|everyone|everybody|all of us)\\s+(?:log\\s+)?${EXACTLY}${DIET_WORD}(?=\\s*(?:$|[.,;!]))|\\b(?:of us|we|people|log) (?:and |are )*(?:all|sab|both|dono)\\s+(?:are\\s+)?${EXACTLY}${DIET_WORD}(?=\\s*(?:$|[.,;!]))|(?:^|[.,;!?]\\s*)(?:an? |our )?${DIET_WORD}\\s+(?:family|household|couple|group|ghar)\\b`, 'g');
+const VEG_HAI = new RegExp(`\\b${DIET_WORD}(?:\\s+(?:hi|food|khana|log|wale|people|family))*\\s+(?:hu|hun|hoon|hai|hain|hein|h|(?:ho|ban) (?:ga(?:y[aei]|i)|chuk[aei])|khat[aei]\\b|khaenge|khayenge)\\b(?!\\s*(?:kya|\\?))|\\b(?:main|mai|hum(?: log| sab| dono)?)\\s+${EXACTLY}${DIET_WORD}(?=\\s*(?:$|[.,;!]))|\\b(?:dono|sab|sabhi)\\s+(?:log\\s+)?${EXACTLY}${DIET_WORD}(?=\\s*(?:$|[.,;!]))|\\bfollow\\w*\\s+(?:an?\\s+)?${DIET_WORD}|(?:^|[.,;!?]\\s*)${EXACTLY}${DIET_WORD}\\s+here\\b|(?:^|[.,;!?]\\s*)(?:(?:hum|we|we're|and|aur)\\s+)*(?:sab|sabhi|saare|all|both|dono|everyone|everybody|all of us)\\s+(?:log\\s+)?${EXACTLY}${DIET_WORD}(?=\\s*(?:$|[.,;!]))|\\b(?:of us|we|people|log) (?:and |are )*(?:all|sab|both|dono)\\s+(?:are\\s+)?${EXACTLY}${DIET_WORD}(?=\\s*(?:$|[.,;!]))|(?:^|[.,;!?]\\s*)(?:an? |our )?${DIET_WORD}\\s+(?:family|household|couple|group|ghar)\\b`, 'g');
 /** Without a person, these words still mean the people who eat: "everyone is veg", "all of us are jain". */
 const THE_GROUP = /\b(?:every(?:one|body)|all|both|sab|sabhi|saare|dono|hum|log|group|gang|team|office|family|ghar)\b[^.,;!?]*$/;
 /** "My whole team is vegetarian" is about everyone who eats, although "my team" sounds like other people. */
@@ -421,8 +421,8 @@ const dietOf = (word: string): Diet => (word.startsWith('jain') ? 'jain' : word.
 const VEGAN = ['dairy', 'egg'];
 
 /** Signs that a food is a problem for somebody. Too loose to set a limit, but reason enough to ask. */
-const HARM = /\b(?:hospital|emergency|icu|drip|epi-?pens?|ambulance|doctor|gastro\w*|dietician|allergist|breath\w*|saans|puffs?|phool|sw[eo]ll\w*|sooj\w*|sick|ill|kill\w*|die[sd]?|dying|mar (?:ja|ga)\w*|upar|dukh\w*|dard|react\w*|allerg\w*|intoleran\w*|suffer\w*|rash\w*|itch\w*|khujli|ulti|vomit\w*|puk\w*|bloat\w*|migraines?|danger\w*|poison\w*|toxic|deadly|trouble|problems?|issues?|risk\w*|can'?t stand|pay for it)\b/;
-const AGAINST = /\b(?:no|not|never|none|neither|without|out|off|away|avoid|skip|keep|free|nahi|nahin|nhi|mat|bina|band|chho[dr]\w*|chhor\w*)\b|n't\b/;
+const HARM = /\b(?:hospital\w*|wheez\w*|chok(?:es?|ed|ing)|hives|faint\w*|collaps\w*|emergency|icu|drip|epi-?pens?|ambulance|doctor|gastro\w*|dietician|allergist|breath\w*|saans|puffs?|phool|sw[eo]ll\w*|sooj\w*|sick|ill|kill\w*|die[sd]?|dying|mar (?:ja|ga)\w*|upar|dukh\w*|dard|react\w*|allerg\w*|intoleran\w*|suffer\w*|rash\w*|itch\w*|khujli|ulti|vomit\w*|puk\w*|bloat\w*|migraines?|danger\w*|poison\w*|toxic|deadly|trouble|problems?|issues?|risk\w*|can'?t stand|pay for it)\b/;
+const AGAINST = /\b(?:no|not|nobody|nothing|never|none|neither|without|out|off|away|avoid|skip|keep|free|nahi|nahin|nhi|mat|bina|band|chho[dr]\w*|chhor\w*)\b|n't\b/;
 /** Half of all dishes are named after these: "keep the paneer, take out the butter chicken" is about dishes. */
 const IN_DISHES = /^(?:paneer|butter|cheese|malai|makhan|cream|kheer)$/;
 /** "Badam milk", "peanut chutney extra", "2 egg roast", "I love cashews": foods that somebody wants. */
@@ -431,9 +431,15 @@ const WANTED = new RegExp(`\\b(?:extra|more|double|lots of|love|loves|want|wants
 const CHANGED = /\b(?:from (?:today|now)|(?:aaj|ab) se|cheat (?:day|meal)|g[ai]ve(?:n|s)? up|giving up|forget|ignore|scrap|chh?od+o|(?:chhod|hata|nikal|rehne|jaane?) (?:do|de|dijiye)|reports?|results?|negative|clear(?:ed)?|re-?test\w*|test(?:ed|s)?|autocorrect|correction|typo|i meant|galti se|any ?more|no longer|used to|outgr[eo]w\w*|khatam|over now|back to normal|normal(?:ly)?|started (?:eating|having)|restrictions?|parhez|(?:eats?|have|khate?|kha) (?:everything|anything|sab)|sab (?:kuch )?(?:kha|chal)\w*|changed? (?:my|her|his|our) mind|never ?mind|nvm|(?:was|were) (?:just |only )?(?:joking|kidding|trying)|mazaa?k)\b/;
 /** The same for a person whose limit it was. */
 const ALONE = /\b(?:(?:just|only|bas) (?:me|us|hum|main|mai)|(?:not|isn'?t|aren'?t|won'?t be) (?:coming|joining|eating|here)|nahi (?:aa|kha|le)\w*|nikal ga\w+|(?:has|have|already|she|he|they) (?:left|gone)|own (?:tiffin|food|lunch|dinner))\b/;
-const LIKED = /\b(?:(?:i|we|both|us|hum|main|mai) (?:can |do |also |both |all )*(?:eat|handle|love|like|khat[aei])|(?:koi )?(?:dikkat|problem|issue) nahi|no (?:issues?|problem)|ok(?:ay)?|fine|theek|cleared|badhao|roz|sold out|out of|rate|price|kitn[aei]|yes|sab chal\w*)\b(?! nahi)/;
+const LIKED = /\b(?:(?:i|we|both|us|hum|main|mai) (?:can |do |also |both |all )*(?:eat|take|handle|love|like|khat[aei])|(?:koi )?(?:dikkat|problem|issue) nahi|no (?:issues?|problem)|ok(?:ay)?|fine|theek|cleared|badhao|roz|sold out|(?<!\b(?:keep|keeps|kept|leave|left|take|stay)\b[^.!?]*)out of|rate|price|kitn[aei]|yes|sab chal\w*)\b(?! (?:nahi|no|nothing|never|not)\b)/;
 /** A question about the menu, also without a question mark: "does it have egg in it", "fish or prawn, what do you recommend". */
 const ASKS = /\?\s*$|^\W*(?:(?:and|but|so|ok|okay|hey|hi) )*(?:does|do|did|is|are|was|has|have you|can|could|which|what|whats|how|kya|konsa|kaunsa|any)\b|\b(?:recommend|suggest|konsa|kaunsa|kya hai|hai kya|hota kya|hota hai kya|milega|better)\b/;
+/** Other words for meat: "nothing that ever had a face". */
+const MEATISH = /\b(?:meat|maas|non[- ]?veg|(?:had|has|with) (?:a )?(?:face|mother|heartbeat|pulse|eyes))\b/;
+/** What Jains leave out, for people who describe the food and not the word: "nothing that grows under the ground", "no onion no garlic". */
+const ROOTS = /\b(?:(?:zameen|jameen|zamin|jamin|mitti) ke (?:neeche|niche|andar)|(?:under|below|beneath) (?:the )?(?:ground|earth|soil)|underground|root (?:veg\w*|crops?)|kand ?mool)\b|\b(?:onions?|pyaa?z)\b[^.!?]{0,15}\b(?:garlic|lehsun|lahsun)\b|\b(?:garlic|lehsun|lahsun)\b[^.!?]{0,15}\b(?:onions?|pyaa?z)\b/;
+/** The diet of one person holds for all who eat from the same plate. */
+const SHARED = /\bshar(?:e|ing) (?:(?:one|1|a|the|same|ek) )*(?:plate|thali|dish|food|meal|everything)\b|\bek hi (?:plate|thali)\b|\b(?:whole|entire|poora|pura) (?:food|order|meal|khana|thing)\b/;
 const DIET_ASKED = /\b(jain|vegan|vegetarians?|egg[ei]tt?arians?|shakahari|saivam|paryushan|navratri|navratra|vrat|upvas|shravan|sawan)\b/;
 const LIMIT_QUESTION = /Should I leave \*\*(.+?)\*\* out of this order\?/;
 const DIET_QUESTION = /Should I keep the whole order \*\*(.+?)\*\*\?/;
@@ -468,6 +474,20 @@ export function unanswered(history: { role: string; text: string }[]): string[] 
     if (asked && (YES_LEAVE_OUT(text) || NO_LEAVE_IN.test(text))) open = open.filter((a) => !asked.includes(a.replace(/_/g, ' ')));
     const named = foodsIn(tidy(text)); // "nuts are fine", or an order for a nut dish, is an answer too
     open = open.filter((a) => !named.includes(a));
+  });
+  return open;
+}
+
+/** The diet that Genie asked about and got no answer for. A meat dish that is ordered by name is an answer too. */
+export function unansweredDiet(history: { role: string; text: string }[]): string | undefined {
+  let open: string | undefined;
+  history.forEach(({ role, text }, i) => {
+    if (role !== 'user') return;
+    const asked = i && history[i - 1].role === 'assistant' ? askedAboutDiet(history[i - 1].text) : undefined;
+    open = asked ?? open;
+    if (!open) return;
+    const { diet, fine } = readChat([text]);
+    if ((asked && (YES_LEAVE_OUT(text) || NO_LEAVE_IN.test(text))) || diet || fine.meat || ordersA(MEAT_DISH, tidy(text))) open = undefined;
   });
   return open;
 }
@@ -613,9 +633,13 @@ export function readChat(userMessages: string[], earlier = '', saved: Saved = {}
     unsure = normalizeAllergens(foods).filter((a) => !allergens.has(a) && !inDiet(a) && !picks.allergens.includes(a) && !lifted.includes(a) && !held.includes(a));
     const about = seen.rest.replace(SOME_EAT, ' '), word = !/\?\s*$/.test(all) && about.match(DIET_ASKED)?.[1];
     const settled = Boolean(diet || picks.diet || eatsMeat || looser);
-    if (word && !settled && !/\b(?:was|were|used to|ex|late|means?|meaning|difference|over|khatam|homework|tha|thi)\b/.test(all)) unsureDiet = /jain|paryushan/.test(word) ? 'jain' : word === 'vegan' ? 'vegan' : word.startsWith('egg') ? 'eggetarian' : 'vegetarian';
+    const inParts = (x: string) => x.split(/(?<=[.!?,])|\b(?:but|lekin|magar)\b/), parts = inParts(about), against = (p: string) => AGAINST.test(p) && !ASKS.test(p.trim()) && !LIKED.test(p);
+    if (diet !== 'jain' && picks.diet !== 'jain' && !eatsMeat && parts.some((p) => ROOTS.test(p) && against(p))) unsureDiet = 'jain';
+    else if (!diet && picks.diet && dietsIn(seen.rest).them.length && SHARED.test(all) && !/\?\s*$/.test(all)) unsureDiet = picks.diet === 'veg' ? 'vegetarian' : picks.diet === 'nonveg' ? undefined : picks.diet;
+    else if (word && !settled && !/\b(?:was|were|used to|ex|late|means?|meaning|difference|over|khatam|homework|tha|thi)\b/.test(all)) unsureDiet = /jain|paryushan/.test(word) ? 'jain' : word === 'vegan' ? 'vegan' : word.startsWith('egg') ? 'eggetarian' : 'vegetarian';
     // "Eggs yes, meat never": a word about meat next to a no.
-    else if (!settled && about.split(/(?<=[.!?,])/).some((p) => /\b(?:meat|maas|non[- ]?veg)\b/.test(p) && AGAINST.test(p) && !ASKS.test(p.trim()) && !LIKED.test(p))) unsureDiet = /\b(?:eggs?|ande|anda)\b/.test(all) ? 'eggetarian' : 'vegetarian';
+    else if (!settled && parts.some((p) => MEATISH.test(p) && against(p))) unsureDiet = !allergens.has('egg') && inParts(all).some((p) => EGG_DISH.test(p) && !AGAINST.test(p)) ? 'eggetarian' : 'vegetarian';
+    if (unsureDiet) unsure = unsure.filter((a) => a !== 'egg' && !/fish/.test(a)); // the question about the diet covers these
   }
   if (latest) {
     const all = tidy(latest), changed = CHANGED.test(all);

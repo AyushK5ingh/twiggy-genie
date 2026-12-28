@@ -6,8 +6,8 @@
  * a question or a "don't" never changes the cart, every change to the cart is said out loud, and anything unclear changes nothing.
  */
 import { agreesTo } from './consent';
-import { dishHasAllergen, MAX_QUANTITY, normalizeAllergens } from './domain';
-import { askAbout, askAboutDiet, askedAbout, askedAboutDiet, heard, NO_LEAVE_IN, readChat, statedConstraints, unanswered } from './limits';
+import { type Diet, dietAllows, dishHasAllergen, MAX_QUANTITY, normalizeAllergens } from './domain';
+import { askAbout, askAboutDiet, askedAbout, askedAboutDiet, heard, NO_LEAVE_IN, readChat, statedConstraints, unanswered, unansweredDiet } from './limits';
 import { baseName, nameWords, placeIn, read, withoutBrand, withoutPlaces, type Kind, type Named, type Reading } from './read';
 
 export { askedDishes } from './read';
@@ -100,7 +100,7 @@ const isAsking = (text: string) => {
 
 // ------------------------------------------------------------------ the cart
 
-type Line = { dish_id: string; name: string; quantity: number; unit_price: number; spice_level: number; veg_type: string; allergens: string[] };
+type Line = { dish_id: string; name: string; quantity: number; unit_price: number; spice_level: number; veg_type: 'veg' | 'egg' | 'nonveg'; jain_friendly: boolean; allergens: string[] };
 type Dish = { dish_id: string; name: string; price: number; spice_level: number; rating: number; veg_type: string; allergens: string[]; eta_minutes: number };
 type Pick = { dish: Dish; quantity: number; more?: boolean };
 type Filters = Omit<ReturnType<typeof parseRequest>, 'quantity' | 'query'>;
@@ -160,13 +160,18 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   const ask = aside.unsure.filter((a) => !history.some((m) => m.role === 'assistant' && askedAbout(m.text)?.includes(a.replace(/_/g, ' '))));
   // A question without an answer comes back when a dish with that food is in the cart.
   const open = ask.length ? [] : unanswered(history).filter((a) => now.some((i: Line) => dishHasAllergen(i, a)));
-  const diet = !ask.length && !open.length && aside.diet && !history.some((m) => m.role === 'assistant' && askedAboutDiet(m.text)) ? askAboutDiet(aside.diet) : '';
+  // The same for a diet. Asked for the first time, or again when the cart has a dish that breaks it.
+  const left = ask.length || open.length ? undefined : unansweredDiet(history);
+  const breaks = left ? now.filter((i) => !fitsDiet(i, left)) : [];
+  const diet = ask.length || open.length ? '' : breaks.length ? `You mentioned ${left} food earlier, and ${and(breaks.map((i) => `**${i.name}**`))} ${breaks.length > 1 ? 'are' : 'is'} not ${left}. ${askAboutDiet(left!).replace(/^.*?\. /, '')}`
+    : aside.diet && !history.some((m) => m.role === 'assistant' && askedAboutDiet(m.text) === aside.diet) ? askAboutDiet(aside.diet) : '';
   const rest = !ask.length && !open.length && !diet ? reply : /^(?:$|I didn’t get that|I can’t answer that|What are you in the mood)/.test(reply) ? (now.length ? `Your cart has ${listed(now)}.` : '')
     : reply.replace(/\s*(?:Shall I place it\? Reply \*\*yes\*\* to confirm\.|Reply \*\*yes\*\* to place it, or tell me what to change\.)$/, '');
   // Once is enough: the next message about the same food gets only its answer.
   const still = /still leaving out/.test(reply) || history.some((m) => m.text.includes(aside.still)) ? '' : aside.still;
   return [note, still, still ? rest.replace(/^I didn’t get that, so I haven’t changed anything\.\s*/, '') : rest, ask.length ? askAbout(ask) : open.length ? `You mentioned ${allergyNames(open)} earlier, and ${and(now.filter((i: Line) => open.some((a) => dishHasAllergen(i, a))).map((i: Line) => `**${i.name}**`))} has it. ${askAbout(open).replace(/^.*?\. /, '')}` : diet].filter(Boolean).join('\n\n');
 }
+const fitsDiet = (i: Line, diet: string) => (diet === 'vegan' ? i.veg_type === 'veg' && !dishHasAllergen(i, 'dairy') : dietAllows(i, diet === 'vegetarian' ? 'veg' : diet as Diet));
 /** What to say next to the answer: a limit that this message ended, one that it may have ended, and foods that may be a new one. */
 type Aside = { lifted: string[]; unsure: string[]; diet?: string; still: string; question?: string };
 
@@ -179,7 +184,7 @@ function fact(d: Line, question: string): string {
   const name = `**${d.name}**`;
   const contains = d.allergens.length ? `The menu says that ${name} contains ${allergyNames(d.allergens)}.` : `The menu lists no allergens for ${name}.`;
   if (/\b(?:spic|teekh|mirch|mild|hot\b)/.test(q)) return `${name} has spice level ${d.spice_level} of 5.`;
-  if (/\b(?:veg|vegetarian|egg|meat|non-?veg|anda)\b/.test(q)) return `${name} is ${{ veg: 'vegetarian', egg: 'made with egg' }[d.veg_type] ?? 'non-vegetarian'}.`;
+  if (/\b(?:veg|vegetarian|egg|meat|non-?veg|anda)\b/.test(q)) return `${name} is ${{ veg: 'vegetarian', egg: 'made with egg', nonveg: 'non-vegetarian' }[d.veg_type]}.`;
   return contains;
 }
 

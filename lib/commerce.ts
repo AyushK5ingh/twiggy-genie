@@ -374,7 +374,7 @@ function cartView(ctx: Ctx, c: Limits, lines: Line[], r?: Restaurant) {
     restaurant: r ? { restaurant_id: r.id, name: r.name, is_open: r.is_open } : null,
     items: lines.map((l) => ({
       dish_id: l.id, name: l.name, quantity: l.quantity, unit_price: l.price, line_total: l.price * l.quantity,
-      veg_type: l.veg_type, allergens: l.allergens, spice_level: l.spice_level,
+      veg_type: l.veg_type, jain_friendly: l.jain_friendly, allergens: l.allergens, spice_level: l.spice_level,
     })),
     total,
     currency: 'INR' as const,

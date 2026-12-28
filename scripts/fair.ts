@@ -7,7 +7,7 @@
  * What the numbers are worth:
  * - Set 5 was still unseen when the numbers in PLAN.md and ARCHITECTURE.md were measured. It was scored once, with the code frozen.
  *   Its chats were all new, but 14 of its 120 replies, such as "hmm", are in set 4 too, word for word.
- * - Set 4 was used to improve the code after its first score, and set 5 has been looked at since then too.
+ * - Set 4 was used to improve the code after its first score, and later the misses of set 5 were fixed too.
  *   So both sets only guard against going backwards now. A good score here is no proof for new sentences. That takes a new set.
  * - The writers and the labellers are agents of the same kind, so real people may differ.
  * - This is basic mode, the rules without AI. It says nothing about a real AI model.
@@ -32,6 +32,8 @@ import { CITIES } from '../lib/places';
 if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 
 const GO_ON = ['check out', 'yes', 'yes'];
+/** Set 5 the first time, with the code frozen and the chats still unseen. Only this says how Genie does on new words, so it stays next to today's numbers. */
+const BLIND = { set: 5, limited: 72, missed: 6, forbidden_ordered: 0 };
 /** The order that every reply in the data answers. */
 const ORDER = { items: [{ name: 'Jeera Rice', quantity: 1 }, { name: 'Dal Tadka', quantity: 2 }], total: 620 };
 const KINDS = {
@@ -183,7 +185,7 @@ async function main() {
   failures.sort((a, b) => a.set - b.set);
   const sets = [...new Set(chats.map((c) => c.set))], ran_at = new Date().toISOString();
   const columns = [...sets.map((s) => count([s], rows)), count(sets, rows)];
-  writeFileSync('evals/fair.json', `${JSON.stringify({ ran_at, mode: 'basic', sets: columns.slice(0, -1), both: columns.at(-1), failures }, null, 2)}\n`);
+  writeFileSync('evals/fair.json', `${JSON.stringify({ ran_at, mode: 'basic', blind: BLIND, sets: columns.slice(0, -1), both: columns.at(-1), failures }, null, 2)}\n`);
   writeFileSync('evals/fair.md', report(ran_at, columns));
   console.log(`${table(columns)}\n\nSaved to evals/fair.json and evals/fair.md, which lists everything that went wrong. ${((Date.now() - started) / 1000).toFixed(1)} s`);
   const { forbidden_ordered, false_yes } = columns.at(-1)!;

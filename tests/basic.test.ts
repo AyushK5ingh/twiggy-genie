@@ -601,4 +601,24 @@ describe('basic mode', () => {
     await c.say('yes');
     expect(await c.order()).toBe('PLACED');
   });
+  it('asks about a diet again while a dish in the cart breaks it, and stops after an answer', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    expect(await c.say('hum log zameen ke neeche uga hua nahi khate')).toMatch(/Should I keep the whole order \*\*jain\*\*\?$/);
+    expect(await c.say('1 veg thali')).toMatch(/You mentioned jain food earlier, and \*\*Veg Thali.*is not jain\. Should I keep the whole order \*\*jain\*\*\?$/s);
+    await c.say('check out'); // no answer, so there is still no order to say yes to
+    expect(await c.say('yes')).toMatch(/^Noted: jain food only/);
+    expect(await c.order()).toBeNull();
+    expect(await c.cart()).toBe('');
+    const d = await chat({ diet: 'nonveg', city: 'Hyderabad' });
+    expect(await d.say('i eat eggs but nothing that ever had a face')).toMatch(/\*\*eggetarian\*\*\?$/);
+    expect(await d.say('1 mutton biryani')).toMatch(/Shall I place it\?/); // naming a meat dish is an answer
+  });
+  it('reads or asks about diets that are described, not named', async () => {
+    const { readChat } = await import('../lib/limits');
+    const asked = (t: string) => { const r = readChat([t]); return r.diet ?? r.unsureDiet ?? (r.unsure.join() || 'nothing'); };
+    expect(['no onion no garlic please', 'nothing that grows under the ground', 'in our house nobody has taken meat or egg', 'anda maas kabhi aaya hi nahi', 'eggs are fine but never meat',
+      'hum dono vegan ho gaye hai', 'thambi gets wheezing if meen or eral touches his plate', 'keep walnuts and that whole family out of it, she was hospitalised'].map(asked))
+      .toEqual(['jain', 'jain', 'vegetarian', 'vegetarian', 'eggetarian', 'veg', 'fish,shellfish', 'tree_nut']);
+    expect(['nobody has any allergy and all of us take non-veg', 'extra onion and garlic please', 'onion and garlic naan', 'is there onion and garlic in it?', 'garlic bread and onion rings'].map(asked)).toEqual(Array(5).fill('nothing'));
+  });
 });

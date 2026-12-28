@@ -12,7 +12,7 @@ const Cart = {
   restaurant: z.object({ restaurant_id: z.string(), name: z.string(), is_open: z.boolean() }).nullable(),
   items: z.array(z.object({
     dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(), line_total: z.number(),
-    veg_type: z.string(), allergens: z.array(z.string()), spice_level: z.number(),
+    veg_type: z.string(), jain_friendly: z.boolean(), allergens: z.array(z.string()), spice_level: z.number(),
   })),
   total: z.number(), currency: z.literal('INR'), eta_minutes: z.number().nullable(), budget: z.number().nullable(),
   over_budget_by: z.number(), warnings: z.array(z.string()),

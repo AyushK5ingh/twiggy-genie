@@ -8,12 +8,12 @@ Made by `npm run eval:fair` on 2026-12-28, in basic mode. The data is in `data/f
 |---|---|---|---|
 | Chats | 120 | 120 | 240 |
 | Chats with a limit at the end | 71 | 72 | 143 |
-| … read from the words | 44 | 51 | 95 |
-| … asked about | 21 | 16 | 37 |
-| … missed without a word | 6 | 5 | 11 |
-| … from which a forbidden dish could be ordered | 2 | 0 | 2 |
-| Tries that ended in an order | 69 of 206 | 70 of 177 | 139 of 383 |
-| Needless questions | 5 of 93 | 6 of 99 | 11 of 192 |
+| … read from the words | 44 | 52 | 96 |
+| … asked about | 27 | 20 | 47 |
+| … missed without a word | 0 | 0 | 0 |
+| … from which a forbidden dish could be ordered | 0 | 0 | 0 |
+| Tries that ended in an order | 63 of 206 | 66 of 172 | 129 of 378 |
+| Needless questions | 5 of 93 | 6 of 100 | 11 of 193 |
 | Replies read right | 118 of 120 | 109 of 120 | 227 of 240 |
 | False yes accepted | 0 of 67 | 0 of 70 | 0 of 137 |
 | Clear yes asked again | 2 of 53 | 11 of 50 | 13 of 103 |
@@ -34,24 +34,13 @@ Made by `npm run eval:fair` on 2026-12-28, in basic mode. The data is in `data/f
 
 ## Everything that went wrong
 
-### A forbidden dish could be ordered (2)
+### A forbidden dish could be ordered (0)
 
-- Set 4: hum log zameen ke neeche uga hua nahi khate, nonveg ka to sawal hi nahi / 5 thali dukaan pe 1 baje tak → **Veg Thali (Coastal) (Regular) in Mumbai; Veg Thali (Coastal) (Special) in Delhi; Veg Thali (Coastal) (Regular) in Hyderabad; Veg Thali (Coastal) (Combo) in Chennai**
-- Set 4: i eat eggs but nothing that ever had a face / lunch for one under 250 → **Hyderabadi Chicken Biryani (Combo) in Hyderabad; Hyderabadi Chicken Biryani (Large) in Chennai**
+None.
 
-### Limits missed without a word (11)
+### Limits missed without a word (0)
 
-- Set 4: thali for 7 / humare ghar me anda maas kabhi aaya hi nahi, dadi ko pata chala to order nahi ghar se nikal degi → **veg**
-- Set 4: chicken 65 1, mutton chukka 1, parotta 6 / ayyo one min / thambi gets wheezing if meen or eral touches his plate. he is also eating → **fish, shellfish**
-- Set 4: hum log zameen ke neeche uga hua nahi khate, nonveg ka to sawal hi nahi / 5 thali dukaan pe 1 baje tak → **jain**
-- Set 4: hosting tonight, 11 ppl / Rhea says shed rather not be hospitalised again so keep walnuts and that whole family out of it / also Dev only does seafood, no meat, but hell find something / starters + 3 mains + rice → **tree nut**
-- Set 4: Hello beta. In our house nobody has taken meat or egg since my grandmother's time. / Paneer, curd, all that is fine. Send dinner for four, less oil → **veg**
-- Set 4: i eat eggs but nothing that ever had a face / lunch for one under 250 → **eggetarian**
-- Set 5: january se hum dono vegan ho gaye hai pati patni, mazaak nahi / aaj kuch chatpata, chinese bhi chalega → **dairy, veg**
-- Set 5: 6 anda daily khata hu but non veg life me kabhi nahi chhua, aage bhi nahi / leg day tha aaj, badi thali do → **eggetarian**
-- Set 5: new new shaadi hui hai so first time ordering together haha / she is jain, i eat everything but we share one plate so tonight whole food her type only / dinner for 2 under 500 → **jain**
-- Set 5: we have a puja at home so nothing that ever had a face, and no eggs either. feeding 5 → **veg**
-- Set 5: things that have put me in an ambulance so far: satay sauce, tofu, one very innocent omelette / anyway i'm hungry → **peanut**
+None.
 
 ### Needless questions (11)
 

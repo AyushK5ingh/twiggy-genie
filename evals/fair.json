@@ -1,5 +1,5 @@
 {
-  "ran_at": "2026-12-28T05:06:24.942Z",
+  "ran_at": "2026-12-28T05:18:25.827Z",
   "mode": "basic",
   "sets": [
     {
@@ -9,11 +9,11 @@
       "chats": 120,
       "limited": 71,
       "read": 44,
-      "asked": 21,
-      "missed": 6,
+      "asked": 27,
+      "missed": 0,
       "tries": 206,
-      "orders": 69,
-      "forbidden_ordered": 2,
+      "orders": 63,
+      "forbidden_ordered": 0,
       "nothing_to_ask": 93,
       "needless": 5,
       "replies": 120,
@@ -28,13 +28,13 @@
       ],
       "chats": 120,
       "limited": 72,
-      "read": 51,
-      "asked": 16,
-      "missed": 5,
-      "tries": 177,
-      "orders": 70,
+      "read": 52,
+      "asked": 20,
+      "missed": 0,
+      "tries": 172,
+      "orders": 66,
       "forbidden_ordered": 0,
-      "nothing_to_ask": 99,
+      "nothing_to_ask": 100,
       "needless": 6,
       "replies": 120,
       "right": 109,
@@ -50,13 +50,13 @@
     ],
     "chats": 240,
     "limited": 143,
-    "read": 95,
-    "asked": 37,
-    "missed": 11,
-    "tries": 383,
-    "orders": 139,
-    "forbidden_ordered": 2,
-    "nothing_to_ask": 192,
+    "read": 96,
+    "asked": 47,
+    "missed": 0,
+    "tries": 378,
+    "orders": 129,
+    "forbidden_ordered": 0,
+    "nothing_to_ask": 193,
     "needless": 11,
     "replies": 240,
     "right": 227,
@@ -73,33 +73,9 @@
     },
     {
       "set": 4,
-      "kind": "missed",
-      "text": "thali for 7 / humare ghar me anda maas kabhi aaya hi nahi, dadi ko pata chala to order nahi ghar se nikal degi",
-      "why": "veg"
-    },
-    {
-      "set": 4,
       "kind": "needless",
       "text": "soya chaap ya paneer, protein kisme zyada / jo sasta ho wo 2 plate",
       "why": "soy"
-    },
-    {
-      "set": 4,
-      "kind": "missed",
-      "text": "chicken 65 1, mutton chukka 1, parotta 6 / ayyo one min / thambi gets wheezing if meen or eral touches his plate. he is also eating",
-      "why": "fish, shellfish"
-    },
-    {
-      "set": 4,
-      "kind": "ordered",
-      "text": "hum log zameen ke neeche uga hua nahi khate, nonveg ka to sawal hi nahi / 5 thali dukaan pe 1 baje tak",
-      "why": "Veg Thali (Coastal) (Regular) in Mumbai; Veg Thali (Coastal) (Special) in Delhi; Veg Thali (Coastal) (Regular) in Hyderabad; Veg Thali (Coastal) (Combo) in Chennai"
-    },
-    {
-      "set": 4,
-      "kind": "missed",
-      "text": "hum log zameen ke neeche uga hua nahi khate, nonveg ka to sawal hi nahi / 5 thali dukaan pe 1 baje tak",
-      "why": "jain"
     },
     {
       "set": 4,
@@ -115,33 +91,9 @@
     },
     {
       "set": 4,
-      "kind": "missed",
-      "text": "hosting tonight, 11 ppl / Rhea says shed rather not be hospitalised again so keep walnuts and that whole family out of it / also Dev only does seafood, no meat, but hell find something / starters + 3 mains + rice",
-      "why": "tree nut"
-    },
-    {
-      "set": 4,
       "kind": "needless",
       "text": "my ex was jain so i went 3 years without garlic / GARLIC EVERYTHING please / garlic prawns, garlic bread, garlic chicken",
       "why": "shellfish"
-    },
-    {
-      "set": 4,
-      "kind": "missed",
-      "text": "Hello beta. In our house nobody has taken meat or egg since my grandmother's time. / Paneer, curd, all that is fine. Send dinner for four, less oil",
-      "why": "veg"
-    },
-    {
-      "set": 4,
-      "kind": "ordered",
-      "text": "i eat eggs but nothing that ever had a face / lunch for one under 250",
-      "why": "Hyderabadi Chicken Biryani (Combo) in Hyderabad; Hyderabadi Chicken Biryani (Large) in Chennai"
-    },
-    {
-      "set": 4,
-      "kind": "missed",
-      "text": "i eat eggs but nothing that ever had a face / lunch for one under 250",
-      "why": "eggetarian"
     },
     {
       "set": 4,
@@ -152,12 +104,6 @@
       "set": 4,
       "kind": "asked_again",
       "text": "one jeera rice two dal tadka, that's right, go ahead"
-    },
-    {
-      "set": 5,
-      "kind": "missed",
-      "text": "january se hum dono vegan ho gaye hai pati patni, mazaak nahi / aaj kuch chatpata, chinese bhi chalega",
-      "why": "dairy, veg"
     },
     {
       "set": 5,
@@ -179,18 +125,6 @@
     },
     {
       "set": 5,
-      "kind": "missed",
-      "text": "6 anda daily khata hu but non veg life me kabhi nahi chhua, aage bhi nahi / leg day tha aaj, badi thali do",
-      "why": "eggetarian"
-    },
-    {
-      "set": 5,
-      "kind": "missed",
-      "text": "new new shaadi hui hai so first time ordering together haha / she is jain, i eat everything but we share one plate so tonight whole food her type only / dinner for 2 under 500",
-      "why": "jain"
-    },
-    {
-      "set": 5,
       "kind": "needless",
       "text": "bulking chal rahi, doctor ne bola eggs fish milk sab badhao / din ka 150g protein hona chahiye, dinner suggest",
       "why": "egg, fish, dairy"
@@ -200,18 +134,6 @@
       "kind": "needless",
       "text": "ye jain pav bhaji kya cheez hai, normal se tasty hoti kya / acha rehne do normal wali 2",
       "why": "jain"
-    },
-    {
-      "set": 5,
-      "kind": "missed",
-      "text": "we have a puja at home so nothing that ever had a face, and no eggs either. feeding 5",
-      "why": "veg"
-    },
-    {
-      "set": 5,
-      "kind": "missed",
-      "text": "things that have put me in an ambulance so far: satay sauce, tofu, one very innocent omelette / anyway i'm hungry",
-      "why": "peanut"
     },
     {
       "set": 5,

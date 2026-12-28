@@ -22,7 +22,7 @@ export type Constraints = { diet: Diet; allergens: string[] };
 // ---------------------------------------------------------------- allergens
 
 export const SYNONYMS: Record<string, string[]> = {
-  peanut: ['peanut'], groundnut: ['peanut'], moongfali: ['peanut'],
+  peanut: ['peanut'], satay: ['peanut'], groundnut: ['peanut'], moongfali: ['peanut'],
   nut: ['peanut', 'tree_nut'], tree_nut: ['tree_nut'], 'tree nut': ['tree_nut'], treenut: ['tree_nut'],
   cashew: ['tree_nut'], almond: ['tree_nut'], kaju: ['tree_nut'], badam: ['tree_nut'], pista: ['tree_nut'], pistachio: ['tree_nut'], walnut: ['tree_nut'], pecan: ['tree_nut'], macadamia: ['tree_nut'], cashewnut: ['tree_nut'],
   dairy: ['dairy'], milk: ['dairy'], lactose: ['dairy'], paneer: ['dairy'], cheese: ['dairy'], butter: ['dairy'], ghee: ['dairy'], curd: ['dairy'],
