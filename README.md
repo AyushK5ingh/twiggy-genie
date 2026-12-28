@@ -13,6 +13,11 @@ Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy 
 
 ![On a phone: the order card, a friend choosing dishes from a shared link, and live tracking](docs/phone.png)
 
+## Versions
+
+- **Submitted on 27 December 2026, before the deadline:** commit [`dfe2f4b`](https://github.com/AyushK5ingh/twiggy-genie/tree/dfe2f4b).
+- **Running now:** a newer version, built after the deadline. [PLAN.md](PLAN.md) lists each change, how it was checked and what was not checked.
+
 ## Test logins
 
 - **Web:** press **Try it as a guest**. Every press makes a new, separate account (vegetarian, peanut allergy, Bengaluru, ₹500 budget). You can also sign up with any email. No email is sent.
@@ -34,6 +39,7 @@ Everything in this table is built and running on the live site.
 | G2 "My usual" | Taken from real past orders, not from the model's memory |
 | G3 Live tracking | Server-sent events, pushed into the chat |
 | Bonus: group orders | Friends add dishes from a shared link, no account needed: `lib/group.ts`, `components/GroupPage.tsx` |
+| Bonus: dishes on the home screen | Open now, near you, inside your diet, allergies and budget: `lib/home.ts`, `components/GoodNow.tsx` |
 | Bonus: voice, Hinglish, time of day | Voice in and out where the browser supports it, Hinglish requests, suggestions by time of day |
 
 ## Order with friends
@@ -101,7 +107,7 @@ These requests were used while building the rules in basic mode, so read this as
 
 ### With an AI model
 
-31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 at 11:34 PM with free Gemini and Groq keys. Every reply is saved in `evals/model.json`.
+31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 at 11:34 PM with free Gemini and Groq keys. This was before the submitted version was final, and before everything in [PLAN.md](PLAN.md). Every reply is saved in `evals/model.json`.
 
 | Metric | Result |
 |---|---|
@@ -156,7 +162,7 @@ When one hits its limit, the next one takes over in the middle of the task. When
 
 ## AI usage log
 
-The whole project was built on 27 December 2026 with an AI coding assistant, which wrote most of the code. Its commits carry a `Co-Authored-By` line.
+The submitted version was built on 27 December 2026 with an AI coding assistant, which wrote most of the code. The changes after the deadline were made the same way. Its commits carry a `Co-Authored-By` line.
 
 | Part | AI coding assistant | Ayush |
 |---|---|---|
