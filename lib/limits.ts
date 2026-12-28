@@ -388,6 +388,8 @@ const JUST_ME = /\b(?:just|only) me(?: now| tonight| today)?(?=\s*(?:$|[.,;!]|(?
 const NO_ALLERGIES = new RegExp(`${START}(?:(?:i|we) (?:don'?t|do not) have any (?:food )?allerg(?:y|ies)|(?:i|we) have no (?:food )?allerg(?:y|ies)|no (?:food )?allerg(?:y|ies) (?:on my side|for me|here|with me)|(?:i|we) (?:can )?(?:eat|have) (?:everything|anything) (?:now|again)|(?:main |mai |ab )*sab (?:kuch )?kha (?:sakt[ai]|rah?[ai]) (?:hu|hun|hoon))(?: at all)?${END}`);
 const MEAT = '(?:meat|non[- ]?veg(?:etarian)?|chicken|mutton|lamb|fish|machli|macchi|prawns?|crab|keema|rogan)';
 const ANY_MEAT = '(?:meat|non[- ]?veg(?:etarian)?|chicken or mutton|chicken or fish|animals)';
+/** "It's Tuesday, so no meat" holds as firmly as "I am vegetarian". */
+const KEEPS_A_DAY = /\b(?:tuesday|mangal\w*|thursday|saturday|shani\w*|na[vw]ratr\w*|navaratr\w*|shrav?an|sawan|saavan|ekadashi|vrat|fast|fasting|upvas|upwas|lent|puja|pooja|ayyappa|kartik|temple|mandir|religio\w*|doctor|pregnant)\b/;
 const NEVER_MEAT = new RegExp(`(?:${ALLERGIC_TO}|\\b(?:(?:none of|no one in) (?:us|the group|my family)|nobody|no one)(?: here)? (?:eats?|have|has)\\b)\\s*${FILLER}\\b${ANY_MEAT}\\b|\\b${ANY_MEAT}(?:(?:\\s*,\\s*|\\s+)(?:(?:and|or|aur|ya)\\s+)?(?:eggs?|anda|ande|${MEAT}))*\\s+(?:(?:nahi|mat)\\s+kha\\w*|kha\\w*\\s+(?:hi\\s+)?nahi|chh?od\\s*(?:diya|di|rakha))|\\b(?:quit|stopped (?:eating|having)|left) ${ANY_MEAT}\\b`);
 const NO_MEAT = new RegExp(`${AVOIDING}\\s*${FILLER}\\b${ANY_MEAT}\\b|\\b${ANY_MEAT}\\s+(?:(?:is|are)\\s+)?not allowed\\b|\\b${ANY_MEAT}${HINDI_FILLER}\\s+(?:nahi|mat)\\b|\\b${MEAT}(?:(?:\\s*,\\s*|\\s+)(?:(?:and|or|aur|ya)\\s+)?${MEAT})+\\s+(?:kuch\\s+|bilkul\\s+)?(?:(?:nahi|mat)\\b|(?:is |are )?(?:a )?no\\b(?=\\s*(?:$|[.,;!])))`);
 const MEATS = `${MEAT}(?:\\s+(?:and|or|aur|ya)\\s+${MEAT})*`;
@@ -415,6 +417,9 @@ export function statedConstraints(userMessages: string[], earlier = ''): Partial
   const { diet, allergens, picks } = readChat(userMessages, earlier);
   return { diet: stricter(diet, picks.diet), allergens: [...new Set([...allergens, ...picks.allergens])] };
 }
+
+/** True when these words set a limit of any kind. */
+export const statesLimit = (text: string) => { const said = statedConstraints([text]); return Boolean(said.allergens?.length || (said.diet && said.diet !== 'nonveg')); };
 
 const stricter = (a: Diet | undefined, b: Diet | undefined) => (!a ? b : !b ? a : DIETS.indexOf(a) > DIETS.indexOf(b) ? a : b);
 const dietOf = (word: string): Diet => (word.startsWith('jain') ? 'jain' : word.startsWith('egg') ? 'eggetarian' : 'veg');
@@ -493,7 +498,7 @@ export function unansweredDiet(history: { role: string; text: string }[]): strin
 }
 
 /** Limits saved with the cart. `theirs` names the people behind an allergy that is not the user's own. */
-export type Saved = Partial<Constraints> & { theirs?: Record<string, string[]>; budget?: number };
+export type Saved = Partial<Constraints> & { theirs?: Record<string, string[]>; budget?: number; /** Genie emptied the cart because of these limits, so they outlive it. */ hold?: boolean };
 
 /**
  * The same, in parts:
@@ -603,7 +608,7 @@ export function readChat(userMessages: string[], earlier = '', saved: Saved = {}
       const m = all.match(re);
       if (!m || eatsMeat) continue;
       if (who(all, m.index!, m.index! + m[0].length) === 'them') picks = { ...picks, diet: stricter(picks.diet, 'veg') };
-      else noMeat = noMeat === 'own' ? 'own' : how;
+      else noMeat = noMeat === 'own' || KEEPS_A_DAY.test(all) ? 'own' : how;
       break;
     }
     for (const w of me) {

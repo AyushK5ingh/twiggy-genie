@@ -50,4 +50,13 @@ describe('what counts as a yes', () => {
     for (const t of ['300', 'both', '300?', 'yes 300 rs is too much', 'is 300 the total', 'yes 3000 is fine', 'yes, both']) expect(agreesTo(t, rice), t).toBe(false);
     expect(agreesTo('yes, both', { ...rice, items: [...rice.items, { name: 'Dal Tadka', quantity: 2 }] })).toBe(true);
   });
+  it('takes a phrase as a whole, so a yes cannot carry a check, a change or another address', () => {
+    const cart = { items: [{ name: 'Masala Dosa (Combo)', quantity: 1 }, { name: 'Medu Vada', quantity: 1 }], total: 629 };
+    // Each of these placed an order for a day on the development branch. A reviewer found them.
+    for (const t of ['please confirm everything is correct', 'can you confirm everything is correct', 'please confirm its all right', 'please confirm with me', 'go ahead and confirm with me', 'i want to confirm with my boss', 'confirm with my dost',
+      'you want me to confirm', 'you want me to place it', 'you sure bro', 'ok, correct the order', 'correct the order please', 'yes, correct my order', 'place the correct order', 'yes send it to my uncle', 'can you send it to my uncle',
+      'order the same for my dost', 'yes for my dost and for me', 'place it with that', 'oh yeah right', 'yeah right bro', 'okay done for now', 'theek hai bhai chalo', "it's okay", 'bas karo', 'order already done', 'i want to order',
+      'no vadas, order it', 'skip the vadas. place the order', 'leave the vadas, order it', 'without dosas, place it', 'no dosa. order it', "that's fine", 'sahi hai']) expect(agreesTo(t, cart), t).toBe(false);
+    for (const t of ['no naan? ok without naan, order it', 'yes to all', 'ok please place it as shown', 'haan bhai kar do order', 'lock it in', "i'll have it", 'yes continue', 'awesome, place it', '1 masala dosa and 1 medu vada, go ahead']) expect(agreesTo(t.replace('no naan? ', ''), cart), t).toBe(true);
+  });
 });

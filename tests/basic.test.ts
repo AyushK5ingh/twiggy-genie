@@ -622,3 +622,93 @@ describe('basic mode', () => {
     expect(['nobody has any allergy and all of us take non-veg', 'extra onion and garlic please', 'onion and garlic naan', 'is there onion and garlic in it?', 'garlic bread and onion rings'].map(asked)).toEqual(Array(5).fill('nothing'));
   });
 });
+
+describe('what a release review found', () => {
+  it('does not place the order shown before, after another dish was talked about', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('masala dosa');
+    await c.say('do you have butter chicken?');
+    for (const t of ['yes order that', 'go ahead', 'confirm']) {
+      await c.say('do you have butter chicken?');
+      await c.say(t);
+      expect(await c.order(), t).toBeNull();
+    }
+    await c.say('is there chai?'); // offers nothing, so the order shown before it still counts
+    await c.say('ok, place it');
+    expect(await c.order()).toBe('PLACED');
+  });
+  it('drops a dish that is refused in the plural', async () => {
+    const c = await chat();
+    await c.say('masala dosa and medu vada');
+    await c.say('no vadas, order it');
+    expect(await c.order()).toBeNull();
+    expect(await c.cart()).not.toMatch(/vada/);
+  });
+  it('asks twice above the budget, whatever amount a complaint or a question names', async () => {
+    for (const t of ['343 total? that is over my budget', '₹343 budget se zyada hai', 'why is it 343 total', 'my last order was 1200 total']) {
+      const c = await chat({ budget: 300 });
+      await c.say('masala dosa');
+      await c.say(t);
+      await c.say('yes');
+      expect(await c.order(), t).toBeNull();
+    }
+    const c = await chat({ budget: 300 });
+    await c.say('5 dosas for the office under 1900');
+    await c.say('clear my cart');
+    await c.say('masala dosa');
+    expect(await c.say('yes')).toMatch(/over the ₹300 budget/);
+    const d = await chat({ budget: 300 });
+    await d.say('masala dosa under 700');
+    await d.say('yes');
+    expect(await d.order()).toBe('PLACED');
+  });
+  it('keeps the cart when somebody asks what else there is', async () => {
+    const c = await chat();
+    await c.say('masala dosa');
+    for (const t of ['anything else good?', 'what else do they have?', 'any other options?', 'what else should i order with it?', 'zomato is cheaper', 'cancel?']) {
+      await c.say(t);
+      expect(await c.cart(), t).toMatch(/^1 masala dosa/);
+    }
+    await c.say('something else');
+    expect(await c.cart()).not.toMatch(/masala dosa \(combo\)/);
+  });
+  it('answers for the dish that was asked about, and every part of the question', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Delhi' });
+    await c.say('kung pao chicken and schezwan fried rice');
+    expect(await c.say('2 kung pao chicken then. does it have peanuts?')).toMatch(/\*\*Kung Pao Chicken\*\* contains peanut/);
+    const d = await chat({ diet: 'nonveg' });
+    expect(await d.say('kung pao chicken then. is it spicy and does it have nuts?')).toMatch(/spice level 4 of 5.*contains peanut/s);
+    const e = await chat({ diet: 'nonveg' });
+    await e.say('tell me about the butter chicken. is it spicy?');
+    expect(await e.cart()).toBe('');
+  });
+  it('remembers an allergy in a new chat when it was the reason that the cart is empty', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('kung pao chicken');
+    await c.say('i have a nut allergy');
+    expect(await c.cart()).toBe('');
+    c.startOver();
+    expect(await c.say('kung pao chicken')).toMatch(/contains peanut/);
+    expect(await c.cart()).toBe('');
+    await c.say('masala dosa');
+    await c.say('yes');
+    expect(await c.order()).toBe('PLACED');
+    c.startOver(); // the order is placed, so the limit has ended
+    await c.say('kung pao chicken');
+    expect(await c.cart()).toMatch(/kung pao/);
+  });
+  it('says so when a meat dish follows a wish for veg food', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('veg only');
+    expect(await c.say('chettinad chicken')).toMatch(/You asked for veg food earlier/);
+    const d = await chat({ diet: 'nonveg' });
+    await d.say('today is tuesday so no meat');
+    await d.say('chettinad chicken');
+    expect(await d.cart()).toBe('');
+  });
+  it('does not mistake ordinary words for a brand', async () => {
+    const { withoutBrand } = await import('../lib/read');
+    for (const t of ['wow momos please', 'i can eat sure', 'burger king size', 'deliver near the subway', 'i am at the subway', 'domino effect']) expect(withoutBrand(t).brand, t).toBeUndefined();
+    for (const t of ['wow momo', 'momos from wow momos', 'burger from burger king', 'subway sandwich', 'dominos pizza', 'order on eat sure']) expect(withoutBrand(t).brand, t).toBeDefined();
+  });
+});

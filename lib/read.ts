@@ -9,10 +9,10 @@ import { withoutLimits } from './limits';
 
 /** Real brands and apps that people name out of habit. Everything here is made up, so Genie has to say so. */
 const BRANDS: [RegExp, string][] = [
-  [/kfc/, 'KFC'], [/mc ?donald['’]?s?|mcd|maccas/, 'McDonald’s'], [/domino['’]?s?/, 'Domino’s'], [/pizza hut/, 'Pizza Hut'], [/burger king/, 'Burger King'], [/subway(?! station)/, 'Subway'], [/starbucks/, 'Starbucks'],
+  [/kfc/, 'KFC'], [/mc ?donald['’]?s?|mcd|maccas/, 'McDonald’s'], [/domino['’]?s?(?! effect)/, 'Domino’s'], [/pizza hut/, 'Pizza Hut'], [/burger king(?!-| size)/, 'Burger King'], [/(?<!\b(?:near|at|by|the|outside|opposite) )subway(?! station)/, 'Subway'], [/starbucks/, 'Starbucks'],
   [/taco bell/, 'Taco Bell'], [/popeyes/, 'Popeyes'], [/dunkin(?:['’]? donuts)?/, 'Dunkin’'], [/baskin robbins/, 'Baskin Robbins'], [/haldiram['’]?s?/, 'Haldiram’s'], [/bikanervala/, 'Bikanervala'], [/sar?avana bhavan/, 'Saravana Bhavan'],
-  [/(?:barbeque|bbq) nation/, 'Barbeque Nation'], [/behrouz/, 'Behrouz'], [/faasos/, 'Faasos'], [/wow ?momos?/, 'Wow! Momo'], [/chaayos/, 'Chaayos'], [/ccd|cafe coffee day/, 'Cafe Coffee Day'], [/theobroma/, 'Theobroma'],
-  [/swiggy/, 'Swiggy'], [/zomato/, 'Zomato'], [/uber ?eats/, 'Uber Eats'], [/eat ?sure/, 'EatSure'], [/blinkit/, 'Blinkit'], [/zepto/, 'Zepto'],
+  [/(?:barbeque|bbq) nation/, 'Barbeque Nation'], [/behrouz/, 'Behrouz'], [/faasos/, 'Faasos'], [/wow!? ?momo(?!s)|(?<=\b(?:from|at) )wow!? ?momos/, 'Wow! Momo'], [/chaayos/, 'Chaayos'], [/ccd|cafe coffee day/, 'Cafe Coffee Day'], [/theobroma/, 'Theobroma'],
+  [/swiggy/, 'Swiggy'], [/zomato/, 'Zomato'], [/uber ?eats/, 'Uber Eats'], [/eatsure|(?<=\b(?:from|on|via|through|using) )eat sure/, 'EatSure'], [/blinkit/, 'Blinkit'], [/zepto/, 'Zepto'],
 ];
 const APPS = new Set(['Swiggy', 'Zomato', 'Uber Eats', 'EatSure', 'Blinkit', 'Zepto']);
 
@@ -397,9 +397,3 @@ function countOnly(t: string): Reading['count'] {
 
 /** The dishes a request names, as phrases: "chicken biryani and two dosas" gives ["chicken","biryani"] and ["dosa"]. */
 export const askedDishes = (text: string): string[][] => read(text, 4000).dishes.filter((d) => d.act === 'want' || d.act === 'add').map((d) => d.words);
-
-/** "Under 700" is for this order. "₹200 each" is not about the order, and an order that was placed ends it. */
-export function budgetSaid(history: { role: string; text: string }[]): number | undefined {
-  const start = history.findLastIndex((m) => m.role === 'assistant' && /\border\b[^.?!\n]*\b(?:is|has been|was)(?: now)? placed\b/i.test(m.text)) + 1;
-  return history.slice(start).filter((m) => m.role === 'user').map((m) => read(m.text)).findLast((x) => x.max_price && !x.each)?.max_price;
-}

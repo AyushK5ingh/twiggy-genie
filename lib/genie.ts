@@ -2,15 +2,15 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
-import { askedDishes, basicReply, hasDetail, PAUSED, previewText, type History } from './basic';
-import { pendingConfirmation, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
+import { askedDishes, basicReply, doubtAbout, hasDetail, previewText, type History } from './basic';
+import { holdLimits, pendingConfirmation, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
-import { agreesTo, asksToOrder, INVITE, showsOrder, soundsLikeOrdering } from './consent';
+import { agreesTo, answeredReply, asksToOrder, budgetSaid, INVITE, showsOrder, soundsLikeOrdering } from './consent';
 import { tighten } from './domain';
-import { heard, readChat, type Saved } from './limits';
+import { heard, readChat, statesLimit, type Saved } from './limits';
 import { candidates, rest } from './llm';
 import { createTwiggyServer } from './mcp';
-import { baseName, budgetSaid, withoutBrand } from './read';
+import { baseName } from './read';
 
 const MAX_STEPS = 8;
 const MODEL_BUDGET_MS = 80_000; // leaves time for basic mode inside the route's 120 seconds
@@ -104,9 +104,6 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   // A yes counts only as an answer to the order itself, not to "would you like a kathi roll instead?".
   const waiting = await pendingConfirmation(user);
   const replies = history.slice(0, -1).filter((m) => m.role === 'assistant').map((m) => m.text.replace(/\[Dishes found earlier:[\s\S]*$/, ''));
-  // After "not yet" or "there is no chai", a plain "ok" is not enough. "Ok, place it" is, because those replies asked nothing else.
-  const explicit = /\b(?:place|order|confirm|go ahead|go for it|check ?out|book|send)\b/i.test(latest);
-  const lastReply = (explicit ? replies.findLast((x) => !x.startsWith(PAUSED) && /\?|\breply\W+yes\b/i.test(x)) : replies.at(-1)) ?? '';
   // What the user said in an earlier chat about this cart still counts, also while a swap empties the cart for a moment.
   const earlier: Saved = await savedForCart(user.id);
   const chat = readChat(heard(options.said ?? history), '', earlier);
@@ -114,6 +111,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   const saved = await rememberForCart(user.id, { ...chat.keep, budget }, chat.fine);
   const limits = { user, stated: tighten(saved, chat), keep: { ...tighten(saved, chat.keep), theirs: chat.keep.theirs, budget }, picks: chat.picks };
   const before = await viewCart(limits);
+  const lastReply = answeredReply(replies, before, latest);
   const shown = Boolean(waiting && waiting.total === before.total && showsOrder(lastReply, before) && asksToOrder(lastReply));
   const saidYes = agreesTo(latest, before) && shown;
   const ctx: Ctx = {
@@ -224,6 +222,9 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
             else if (waiting && !preview && !placed && !cartChanged && !offered && (askAgain || soundsLikeOrdering(reply)) && !(showsOrder(reply, before) && asksToOrder(reply))) {
               yield { type: 'text', delta: `\n\nYour order is ${before.items.map((x) => `${x.quantity} × ${x.name}`).join(', ')} for **₹${before.total.toLocaleString('en-IN')}**. ${INVITE}` };
             }
+            // The model may have missed a food or a diet that the app could not read for sure. Code asks, so that the next yes answers this and orders nothing.
+            const doubt = placed ? '' : doubtAbout(options.said ?? history, chat, (await viewCart(ctx)).items);
+            if (doubt) yield { type: 'text', delta: `\n\n${doubt}` };
             yield { type: 'done', model: used, usage, toolCalls };
             return;
           }
@@ -254,6 +255,8 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     yield { type: 'text', delta: text };
     yield { type: 'done', model: 'basic', usage, toolCalls };
   } finally {
+    // The latest message named a limit, and the dish that broke it was the last one in the cart.
+    if (before.items.length && !placed && statesLimit(heard(options.said ?? history).at(-1)!) && !(await viewCart(ctx)).items.length) await holdLimits(user.id, chat.keep);
     await mcp.close();
   }
 }

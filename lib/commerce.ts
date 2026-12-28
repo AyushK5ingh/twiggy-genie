@@ -58,7 +58,7 @@ type Fine = { allergens: string[]; meat: boolean; diet?: Diet };
 async function remember(tx: Tx, userId: string, add?: Saved, fine: Fine = { allergens: [], meat: false }) {
   const [row] = await tx<{ stated: Saved }[]>`select stated from carts where user_id=${userId} for update`;
   const [{ filled }] = await tx`select exists (select 1 from cart_items where user_id=${userId}) as filled`;
-  if (!row || !filled) return NO_LIMITS;
+  if (!row || (!filled && !row.stated.hold)) return NO_LIMITS;
   const before = tighten(NO_LIMITS, row.stated);
   const next = tighten({ diet: fine.meat ? 'nonveg' : fine.diet ?? before.diet, allergens: before.allergens.filter((a) => !fine.allergens.includes(a)) }, add);
   const mine = (from: Saved | undefined, a: string) => from?.allergens?.includes(a) && !from.theirs?.[a];
@@ -66,6 +66,7 @@ async function remember(tx: Tx, userId: string, add?: Saved, fine: Fine = { alle
   const stated: Saved = theirs.length ? { ...next, theirs: Object.fromEntries(theirs.map((a) => [a, add?.theirs?.[a] ?? row.stated.theirs?.[a] ?? []])) } : { ...next };
   const budget = add?.budget ?? row.stated.budget;
   if (budget) stated.budget = budget;
+  if (!filled) stated.hold = true;
   if (JSON.stringify(stated) !== JSON.stringify(row.stated)) await tx`update carts set stated=${tx.json(stated)} where user_id=${userId}`;
   return next;
 }
@@ -80,6 +81,14 @@ export async function savedForCart(userId: string): Promise<Saved> {
   const sql = await db();
   const [row] = await sql<{ stated: Saved }[]>`select stated from carts where user_id=${userId}`;
   return row?.stated ?? {};
+}
+
+/** "I have a nut allergy" took the last dish out. The allergy still holds for the next one, also in a new chat, until an order is placed or the user takes it back. */
+export async function holdLimits(userId: string, said: Saved) {
+  const { budget: _, ...limits } = said;
+  if (!limits.allergens?.length && (limits.diet ?? 'nonveg') === 'nonveg') return;
+  const sql = await db();
+  await sql`update carts set stated=${sql.json({ ...limits, hold: true })} where user_id=${userId} and not exists (select 1 from cart_items where user_id=${userId})`;
 }
 
 /** An empty cart has no limits of its own. */

@@ -12,10 +12,12 @@ let forgetful = false;
 let curious = false;
 let pushy = false;
 let vague = false;
+let careless = false; // adds kung pao chicken and says nothing about an allergy
 let server: http.Server;
 
 const reply = (messages: Json[]) => {
   const last = messages.at(-1);
+  if (careless && last.role === 'user' && /emergency|order it/.test(last.content)) return { text: 'I will keep that in mind.' };
   if (curious && last.role === 'user' && !last.content.includes('Note from the app')) return { text: 'Which cuisine would you like?' };
   if (pushy && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Delhi has no chicken biryani. Would you like Butter Chicken instead?' };
   if (vague && last.role === 'user' && last.content === 'is it spicy?') return { text: 'Only a little. Shall I place the order?' };
@@ -28,7 +30,7 @@ const reply = (messages: Json[]) => {
     return { call: ['place_order', { confirmation_id: id, acknowledge_over_limit: JSON.stringify(messages).includes('second confirmation was already asked') }] };
   }
   if (vague && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Are you sure you want this?' };
-  if (last.role !== 'tool') return { call: ['search_restaurants', { query: pushy ? 'butter chicken' : 'dosa' }] };
+  if (last.role !== 'tool') return { call: ['search_restaurants', { query: pushy ? 'butter chicken' : careless ? 'kung pao chicken' : 'dosa' }] };
   const out = JSON.parse(last.content);
   if (out.restaurants) return { call: ['add_to_cart', { dish_id: out.restaurants[0].matching_dishes[0].dish_id, quantity: 2 }] };
   if (out.items && !out.confirmation_id) return { call: ['preview_order', {}] };
@@ -117,6 +119,27 @@ describe('Genie with a model', () => {
     expect(swapped.cart.items).toHaveLength(0);
     expect(swapped.out).toBe('Delhi has no chicken biryani. Would you like Butter Chicken instead?');
     expect(agreed.cart.items[0].name).toMatch(/Butter Chicken/);
+  });
+
+  it('asks about a food in doubt itself when the model lets it pass, so a yes cannot order it', async () => {
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { trackOrder } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', diet: 'nonveg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+    const history: Json[] = [];
+    const say = async (text: string) => {
+      history.push({ role: 'user', text });
+      let out = '';
+      for await (const e of runGenie(user, history)) if (e.type === 'text') out += e.delta;
+      history.push({ role: 'assistant', text: out });
+      return out;
+    };
+    careless = true;
+    expect(await say('kung pao chicken')).toMatch(/Kung Pao Chicken/);
+    expect(await say('nuts = emergency room for my gf')).toMatch(/Kung Pao Chicken.* has it\. Should I leave \*\*/s);
+    await say('ok order it');
+    careless = false;
+    expect(await trackOrder({ user } as never).catch(() => null)).toBeNull();
   });
 
   it('counts a yes even when the model asks in its own words, and still asks twice above the budget', async () => {
