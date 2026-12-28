@@ -8,7 +8,7 @@
 import { agreesTo } from './consent';
 import { dishHasAllergen, MAX_QUANTITY, normalizeAllergens } from './domain';
 import { askAbout, askAboutDiet, askedAbout, askedAboutDiet, heard, NO_LEAVE_IN, readChat, statedConstraints, unanswered } from './limits';
-import { baseName, nameWords, placeIn, read, withoutPlaces, type Kind, type Named, type Reading } from './read';
+import { baseName, nameWords, placeIn, read, withoutBrand, withoutPlaces, type Kind, type Named, type Reading } from './read';
 
 export { askedDishes } from './read';
 
@@ -137,12 +137,24 @@ function changes(before: Line[], now: Line[], reply: string) {
 export async function basicReply(history: History, call: Call): Promise<string> {
   // A yes to "should I leave nuts out?" is read as "no nuts".
   const words = heard(history);
-  const told = history.map((m) => (m.role === 'user' ? { ...m, text: words.shift()! } : m));
   const cart = await call('view_cart', {});
+  const { brand, app, text: plain } = withoutBrand(words.at(-1)!);
+  // "Yes, order from Swiggy" is no clear yes to this order, so it must not turn into one.
+  const named = brand && !(cart.items?.length && agreesTo(plain, cart)) ? brand : undefined;
+  const told = history.map((m, i) => (m.role === 'user' ? { ...m, text: ((x) => (i < history.length - 1 || named ? withoutBrand(x).text : x))(words.shift()!) } : m));
   const aside: Aside = { lifted: [], unsure: [], still: '' };
-  const reply = await respond(told, call, cart, aside);
+  let reply = await respond(told, call, cart, aside);
   if (reply.startsWith('Order **')) return reply;
-  const now = (await call('__cart', {})).items ?? [];
+  const now: Line[] = (await call('__cart', {})).items ?? [];
+  // "Butter chicken then. Is it very spicy?" gets the order, and the answer before it.
+  if (aside.question && reply.startsWith('Here\'s your order')) {
+    const fresh = now.filter((n) => !(cart.items ?? []).some((b: Line) => b.dish_id === n.dish_id));
+    reply = `${(fresh.length ? fresh : now.slice(-1)).map((d) => fact(d, aside.question!)).join(' ')}\n\n${reply}`;
+  }
+  if (named) {
+    if ((ONLY_BRAND.test(plain) && !changes(cart.items ?? [], now, reply)) || /^(?:$|I didn’t get that|I can’t answer that|What are you in the mood)/.test(reply)) reply = now.length ? `Your cart still has ${listed(now)}. Say **check out** when it is right.` : 'What would you like to eat? You can name a dish, a cuisine or a budget.';
+    reply = `${app ? `I can’t order through ${named}. This is Twiggy, a demo with made-up restaurants.` : `${named} isn’t here, because the restaurants in this demo are made up.`}\n\n${reply}`;
+  }
   const note = [...aside.lifted.filter((x) => !reply.includes(x)), changes(cart.items ?? [], now, reply)].filter(Boolean).join(' ');
   // Ask about a food that may be a limit, once. The question takes the place of "shall I place it?", so a yes answers only this.
   const ask = aside.unsure.filter((a) => !history.some((m) => m.role === 'assistant' && askedAbout(m.text)?.includes(a.replace(/_/g, ' '))));
@@ -156,7 +168,32 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   return [note, still, still ? rest.replace(/^I didn’t get that, so I haven’t changed anything\.\s*/, '') : rest, ask.length ? askAbout(ask) : open.length ? `You mentioned ${allergyNames(open)} earlier, and ${and(now.filter((i: Line) => open.some((a) => dishHasAllergen(i, a))).map((i: Line) => `**${i.name}**`))} has it. ${askAbout(open).replace(/^.*?\. /, '')}` : diet].filter(Boolean).join('\n\n');
 }
 /** What to say next to the answer: a limit that this message ended, one that it may have ended, and foods that may be a new one. */
-type Aside = { lifted: string[]; unsure: string[]; diet?: string; still: string };
+type Aside = { lifted: string[]; unsure: string[]; diet?: string; still: string; question?: string };
+
+/** What is left of "do you have Starbucks" and "order something from KFC". */
+const ONLY_BRAND = /^(?:(?:do|does|is|are|have|got|can|could|will|you|u|i|we|get|there|any|anything|something|some|order|from|it|please|pls|me|kuch|hai|h|kya|se|mangwa\w*|manga\w*|do|de|want|the|a|available|near|nearby|here)\b\W*)*$/i;
+
+/** Only what was asked, in one sentence. The menu is the only source, so Genie never says that something is safe. */
+function fact(d: Line, question: string): string {
+  const q = question.toLowerCase();
+  const name = `**${d.name}**`;
+  const contains = d.allergens.length ? `The menu says that ${name} contains ${allergyNames(d.allergens)}.` : `The menu lists no allergens for ${name}.`;
+  if (/\b(?:spic|teekh|mirch|mild|hot\b)/.test(q)) return `${name} has spice level ${d.spice_level} of 5.`;
+  if (/\b(?:veg|vegetarian|egg|meat|non-?veg|anda)\b/.test(q)) return `${name} is ${{ veg: 'vegetarian', egg: 'made with egg' }[d.veg_type] ?? 'non-vegetarian'}.`;
+  return contains;
+}
+
+const ASK_IT = /^(.*?\S)(?:\s*[.,!;?]+\s*|\s+(?=(?:and|aur|but|also|btw)\s))(?:(?:and|aur|but|also|btw|just|quick question)\s+)*((?:(?:is|are|does|do|has|have|will|kya)\s+(?:it|this|that|they|these|those|both|ye|yeh|wo|woh)\b|(?:zyada |bahut |jyada )?(?:teekh[aie]|spicy|veg)\s+(?:hai|to|toh)\b)[^.?!,]*\??)\s*$/is;
+/** "Butter chicken, is it spicy?" is only a question. With "then", "add", a number or a sentence of its own it is an order as well. */
+const ORDERS = /\b(?:then|add|want|order|get|have|take|give|send|please|pls|chahiye|de ?do|dena|dedo|mangwa\w*|manga\w*|lao|bhej\w*|phir|(?:for|ke liye) (?:me|us|\d))\b/i;
+/** "Butter chicken then. Is it very spicy?" orders a dish and asks about it. The question must not be read as a wish for something spicy. */
+function splitQuestion(text: string): { text: string; question?: string; onlyAsks?: boolean } {
+  const [, first, question] = text.match(ASK_IT) ?? [];
+  if (!first || !/\b(?:spic|teekh|mirch|mild|hot\b|veg|egg|meat|anda|contain|allergen|nuts?\b|peanut|kaju|dairy|milk|gluten|soy\b)/i.test(question) || HARMED.test(question) || /\b(?:i|me|my|we|us|she|he|her|him|mujhe|hum)\b/i.test(question) || isAsking(first)) return { text };
+  const { dishes } = read(first);
+  if (!dishes.some((d) => d.act === 'want' || d.act === 'add')) return { text };
+  return dishes.some((d) => d.act === 'add' || (d.act === 'want' && (d.n || ORDERS.test(first) || /^\s*[.!]/.test(text.slice(first.length))))) ? { text: first, question } : { text, onlyAsks: true };
+}
 
 // ------------------------------------------------------------ what was asked
 
@@ -199,6 +236,13 @@ const CHANGE = says(/\b(swap|instead|replace|change)\b/);
 /** "No", "not yet" and "wait" answer "Shall I place it?" with a no. */
 const NO_WORDS = new Set("no nope nah nahi nahin nhi na not yet wait ruko ruk jao hold on abhi thanks thank you later maybe actually now sorry sec second minute moment hmm yaar bhai arre pls please ok okay let lets me think thinking lemme sure just a i ill i'll will decide check checking first with everyone my wife husband friend friends ask it".split(' '));
 const saysNo = (t: string) => { const w = t.replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean); return w.length > 0 && w.every((x) => NO_WORDS.has(x)) && /\b(?:no|nope|nah|nahi|nahin|nhi|not|wait|ruko|hold on|later|think|thinking|ask|check|checking|decide)\b/.test(t); };
+/** Is any of this real, and what does it cost? "Is this real paneer?" is about a dish. */
+const REAL = new RegExp([
+  '\\b(?:is|are) (?:this|these|it|they|the|your|those)(?: [a-z]+){0,2} (?:real|fake|made[ -]?up|genuine|a demo)(?: (?:or .*|restaurants?|places?|app|site|data|food|orders?|ones?))?\\W*$', '\\b(?:real|fake|asli|nakli) (?:restaurants?|places?|khana|orders?|app|delivery|money)\\b',
+  '\\b(?:really|actually|sach ?m[ue]c?h?|sach me[in]*|sachi)\\b.*\\b(?:deliver\\w*|come|arrive|aayega|ayega|aaega|milega)\\b', '\\bwill (?:i|we) (?:be|get) charged\\b', '\\b(?:do|have|need) (?:i|we)?(?: have| need)? ?to pay\\b', '\\bhow (?:do|can|will) (?:i|we) pay\\b',
+  '\\b(?:upi|cod|cash on delivery|paytm|gpay|phonepe|(?:credit|debit) card)\\b',
+].join('|'));
+
 /** Restaurants get no notes from this app, so Genie must not pretend that it passed one on. */
 const NOTE = /\b(?:no|without|less|extra|more|kam|zyada|bina|double) (?:onions?|garlic|chutney|sauce|spice|salt|sugar|ice|oil|coriander|dhaniya|mayo|cheese|gravy|cutlery|butter|ghee|cream)\b|\b(?:onions?|pyaaz|garlic) (?:mat|nahi|kam)\b|\bring the bell\b|\bcall (?:me|when)\b|\bwell done\b|\bcrispy\b|\b(?:jaldi|hurry|asap)\b/;
 /** "Suggest some dinner" wants to choose. "Dinner for two under 600" leaves the choice to Genie. */
@@ -271,7 +315,9 @@ function beforeQuestion(text: string) {
 async function respond(history: History, call: Call, cart: any, next: Aside): Promise<string> {
   const before = history.slice(0, -1);
   const mine = before.filter((m) => m.role === 'user').map((m) => m.text);
-  const text = bySort(inCartWords(beforeQuestion(afterQuestion(history.at(-1)!.text.trim())), cart.items ?? []), before, cart.items ?? []);
+  const split = splitQuestion(beforeQuestion(afterQuestion(history.at(-1)!.text.trim())));
+  next.question = split.question;
+  const text = bySort(inCartWords(split.text, cart.items ?? []), before, cart.items ?? []);
   const lastReply = before.findLast((m) => m.role === 'assistant')?.text ?? '';
   const items: Line[] = cart.items ?? [];
   const r = read(text, 1500, mine.join('. ').toLowerCase());
@@ -404,7 +450,7 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   // "4 log hai, 1500 total" still counts for a dish named two messages later, until an order is placed.
   const told = before.slice(before.findLastIndex((m) => m.role === 'assistant' && PLACED.test(m.text)) + 1).filter((m) => m.role === 'user').map((m) => read(m.text));
   const toldPeople = last ? undefined : told.findLast((x) => x.people)?.people;
-  const toldMax = f.max_price ? undefined : told.findLast((x) => x.max_price && !/\b(?:each|per)\b/.test(x.t))?.max_price;
+  const toldMax = f.max_price ? undefined : told.findLast((x) => x.max_price && !x.each)?.max_price;
   const askedFor = asked?.dishes.find((d) => d.act !== 'drop' && d.act !== 'keep');
   const offer = lastReply.match(OFFER);
   const swapAll = lastReply.match(REPLACE);
@@ -466,6 +512,8 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
     if (order.error) return `I couldn't place it. ${order.error.message}`;
     return `Order **${order.order_id}** is placed with ${order.restaurant.name}. It should arrive in about ${order.eta_minutes} minutes.`;
   }
+
+  if (!r.dishes.length && REAL.test(t)) return `This is a demo. The restaurants, dishes and riders are made up, so nothing is cooked, charged or delivered. Everything else works as in a real app, up to tracking your order.${then}`;
 
   if ((askedAbout(lastReply) || askedAboutDiet(lastReply)) && NO_LEAVE_IN.test(text)) return last ? show('OK.') : 'OK. What would you like?';
 
@@ -588,6 +636,7 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   // "Fried rice me egg wala hai?" and "will it come in 30 minutes?" ask, whatever the first word is.
   const endsAsking = /\b(?:hai|hain|he|h|milega|milegi|milta|milti|hoga|hogi)(?: (?:na|kya))?\s*\?+$/i.test(text) || (offer && /\b(?:will|would) (?:it|this|that)\b/.test(t));
   if (r.either && !tweaks(t) && last && (asking || /\?/.test(text))) return either();
+  if (split.onlyAsks) return answer();
   if (last ? asking && !tweaks(t) : isQuestion(text) || endsAsking || (compares && !r.either) || (offer && asking && !tweaks(t) && !wanted.length)) return answer();
 
   // ------------------------------------------------------------ past orders

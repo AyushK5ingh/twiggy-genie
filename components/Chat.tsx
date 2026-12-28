@@ -210,7 +210,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
         {status === 'submitted' && <p className="thinking"><i /><i /><i />Genie is thinking</p>}
         {refused && <p className="error" role="alert">{refused.code === 'UNAUTHENTICATED' ? 'You’ve been logged out.' : refused.message}{' '}
           {refused.code === 'UNAUTHENTICATED' ? <button className="link" onClick={onLoggedOut}>Log in</button> : refused.code !== 'RATE_LIMITED' && <button className="link" onClick={() => regenerate()}>Try again</button>}</p>}
-        {awaitingYes && <div className="ideas">{outdated ? <button className="yes" onClick={() => send('Check out')}>See the updated order</button> : <button className="yes" onClick={() => send('Yes')}>Yes</button>}<button onClick={() => send('No, show me something else')}>Something else</button></div>}
+        {awaitingYes && <div className="ideas">{outdated ? <button className="yes" onClick={() => send('Show my order')}>See the updated order</button> : <button className="yes" onClick={() => send('Yes')}>Yes</button>}<button onClick={() => send('No, show me something else')}>Something else</button></div>}
         {replacing && <div className="ideas"><button className="yes" onClick={() => send('Yes, replace it')}>Yes, replace it</button><button onClick={() => send('No, keep my cart')}>Keep my cart</button></div>}
         {suggested && <div className="ideas"><button className="yes" onClick={() => send('Yes, that one')}>Yes, that one</button><button onClick={() => send('No, show me something else')}>Something else</button></div>}
         {awaitingYes && <Friends group={group} onGroup={onGroup} />}

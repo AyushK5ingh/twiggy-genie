@@ -473,7 +473,7 @@ export function unanswered(history: { role: string; text: string }[]): string[] 
 }
 
 /** Limits saved with the cart. `theirs` names the people behind an allergy that is not the user's own. */
-export type Saved = Partial<Constraints> & { theirs?: Record<string, string[]> };
+export type Saved = Partial<Constraints> & { theirs?: Record<string, string[]>; budget?: number };
 
 /**
  * The same, in parts:

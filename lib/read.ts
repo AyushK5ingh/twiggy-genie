@@ -7,6 +7,26 @@
  */
 import { withoutLimits } from './limits';
 
+/** Real brands and apps that people name out of habit. Everything here is made up, so Genie has to say so. */
+const BRANDS: [RegExp, string][] = [
+  [/kfc/, 'KFC'], [/mc ?donald['’]?s?|mcd|maccas/, 'McDonald’s'], [/domino['’]?s?/, 'Domino’s'], [/pizza hut/, 'Pizza Hut'], [/burger king/, 'Burger King'], [/subway(?! station)/, 'Subway'], [/starbucks/, 'Starbucks'],
+  [/taco bell/, 'Taco Bell'], [/popeyes/, 'Popeyes'], [/dunkin(?:['’]? donuts)?/, 'Dunkin’'], [/baskin robbins/, 'Baskin Robbins'], [/haldiram['’]?s?/, 'Haldiram’s'], [/bikanervala/, 'Bikanervala'], [/sar?avana bhavan/, 'Saravana Bhavan'],
+  [/(?:barbeque|bbq) nation/, 'Barbeque Nation'], [/behrouz/, 'Behrouz'], [/faasos/, 'Faasos'], [/wow ?momos?/, 'Wow! Momo'], [/chaayos/, 'Chaayos'], [/ccd|cafe coffee day/, 'Cafe Coffee Day'], [/theobroma/, 'Theobroma'],
+  [/swiggy/, 'Swiggy'], [/zomato/, 'Zomato'], [/uber ?eats/, 'Uber Eats'], [/eat ?sure/, 'EatSure'], [/blinkit/, 'Blinkit'], [/zepto/, 'Zepto'],
+];
+const APPS = new Set(['Swiggy', 'Zomato', 'Uber Eats', 'EatSure', 'Blinkit', 'Zepto']);
+
+/** "Burger from KFC" is about a burger. A message with a "no" in it is left alone, because it may be a limit. */
+export function withoutBrand(text: string): { text: string; brand?: string; app?: boolean } {
+  if (/\b(?:no|not|never|without|avoid|nothing|except|don['’]?t|can['’]?t|hate|allerg\w*|bina|nahi|nahin|nhi|mat)\b/i.test(text)) return { text };
+  for (const [re, brand] of BRANDS) {
+    const name = `(?:${re.source})`;
+    const found = new RegExp(`(?:\\b(?:from|at|of|by|on|in|like|via|through|using) (?:the |a )?)?\\b${name}(?![a-z])(?:['’]s)?(?: (?:se|ka|ki|ke|par|pe|wal[aie]|jais[aie]|style|type|like)\\b)?`, 'i');
+    if (found.test(text)) return { text: text.replace(found, ' ').replace(/\s+/g, ' ').replace(/ (?=[?.!,])/g, '').trim(), brand, app: APPS.has(brand) };
+  }
+  return { text };
+}
+
 /** Every dish on the menus, without its size. A test compares this list with data/dishes.json. */
 export const MENU = ['Mysore Masala Dosa', 'Chettinad Chicken', 'Rava Upma', 'Idli Sambar', 'Medu Vada', 'Masala Dosa', 'Lemon Rice', 'Veg Manchurian', 'Kung Pao Chicken',
   'Chilli Paneer', 'Schezwan Fried Rice', 'Egg Fried Rice', 'Veg Hakka Noodles', 'Paneer Biryani', 'Egg Biryani', 'Veg Dum Biryani', 'Mutton Biryani', 'Hyderabadi Chicken Biryani',
@@ -154,6 +174,8 @@ export type Reading = {
   count?: { n: number; how: 'set' | 'more' | 'less'; each: boolean };
   people?: number;
   max_price?: number;
+  /** The price is for one plate: "₹200 each". */
+  each?: boolean;
   max_eta_minutes?: number;
   kind?: Kind;
 };
@@ -237,6 +259,7 @@ export function read(text: string, limit = 1500, earlier?: string): Reading {
   const eta = Number(t.match(/(\d{1,3})\s*-?\s*(?:min|mins|minutes?)\b/)?.[1]) || undefined;
   t = t.replace(TIMES, ' ');
   let max_price: number | undefined;
+  const onePlate = /\b(?:each|per (?:person|head|plate))\b/.test(t) || undefined;
   for (const re of PRICE) {
     const m = t.match(re);
     if (m) { max_price ??= Number((m[1] ?? m[2]).replace(/,/g, '')) || undefined; t = t.replace(m[0], ' '); }
@@ -356,7 +379,7 @@ export function read(text: string, limit = 1500, earlier?: string): Reading {
   const only = dishes.every((d) => d.act === 'want') && /\b(?:just|only|sirf|bas) (?:the |my )?§/.test(t);
   const meaty = kind === 'veg' && dishes.length === 1 && dishes[0].words.some((w) => MEATS.has(w));
   const was = Number(text.toLowerCase().match(/\b(\d{1,2}) (?:is |are |to |toh )?(?:bahut |way |thoda )?(?:zyada|jyada|kam|too (?:much|many|less|few)|galat|wrong)\b|\binstead of (\d{1,2})\b|\b(\d{1,2}) (?:nahi|nahin|nhi)[ ,.]+(?:\w+ )?\d/)?.slice(1).find(Boolean)) || undefined;
-  return { t, was, dishes, swap, only: only || undefined, either: either || undefined, unsure, count, people, max_price, max_eta_minutes: eta, kind: meaty ? undefined : kind };
+  return { t, was, dishes, swap, only: only || undefined, either: either || undefined, unsure, count, people, max_price, each: max_price ? onePlate : undefined, max_eta_minutes: eta, kind: meaty ? undefined : kind };
 }
 
 function countOnly(t: string): Reading['count'] {
@@ -374,3 +397,9 @@ function countOnly(t: string): Reading['count'] {
 
 /** The dishes a request names, as phrases: "chicken biryani and two dosas" gives ["chicken","biryani"] and ["dosa"]. */
 export const askedDishes = (text: string): string[][] => read(text, 4000).dishes.filter((d) => d.act === 'want' || d.act === 'add').map((d) => d.words);
+
+/** "Under 700" is for this order. "₹200 each" is not about the order, and an order that was placed ends it. */
+export function budgetSaid(history: { role: string; text: string }[]): number | undefined {
+  const start = history.findLastIndex((m) => m.role === 'assistant' && /\border\b[^.?!\n]*\b(?:is|has been|was)(?: now)? placed\b/i.test(m.text)) + 1;
+  return history.slice(start).filter((m) => m.role === 'user').map((m) => read(m.text)).findLast((x) => x.max_price && !x.each)?.max_price;
+}

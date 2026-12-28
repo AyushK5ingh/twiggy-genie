@@ -29,7 +29,7 @@ export type Ctx = {
 };
 
 type Tx = Awaited<ReturnType<typeof db>>;
-type Limits = Constraints & { asked: Constraints };
+type Limits = Constraints & { asked: Constraints; budget: number | null };
 const NO_LIMITS: Constraints = { diet: 'nonveg', allergens: [] };
 
 /**
@@ -37,13 +37,15 @@ const NO_LIMITS: Constraints = { diet: 'nonveg', allergens: [] };
  * `asked` is the part that comes from the user's words, not from the profile or a friend.
  */
 async function currentLimits(sql: Tx, ctx: Ctx, extraAllergens?: string[], choosing = false): Promise<Limits> {
-  const [row] = await sql<{ diet: Diet; allergens: string[]; friends: string[]; saved: Partial<Constraints> }[]>`
+  const [row] = await sql<{ diet: Diet; allergens: string[]; friends: string[]; saved: Saved }[]>`
     select u.diet, u.allergens, ${sql.unsafe(GROUP_ALLERGENS)} as friends, coalesce(c.stated, '{}'::jsonb) as saved
     from users u left join carts c on c.user_id = u.id where u.id=${ctx.user.id}`;
   const always = tighten(row, { allergens: row.friends });
   const said = [ctx.stated, choosing ? ctx.picks : undefined, row.saved, { allergens: normalizeAllergens(extraAllergens) }].reduce<Constraints>(tighten, NO_LIMITS);
   const all = tighten(always, said);
-  return { ...all, asked: { diet: all.diet === always.diet ? 'nonveg' : said.diet, allergens: said.allergens.filter((a) => !always.allergens.includes(a)) } };
+  // "Dosa for two under 700" counts for more than the usual ₹500 in the profile. A lower amount only helps to choose.
+  const budget = ctx.user.budget == null ? null : Math.max(ctx.user.budget, ctx.keep?.budget ?? row.saved.budget ?? 0);
+  return { ...all, budget, asked: { diet: all.diet === always.diet ? 'nonveg' : said.diet, allergens: said.allergens.filter((a) => !always.allergens.includes(a)) } };
 }
 
 /** Assistants often repeat allergies from the profile or from friends. Those have their own lifetime, so they are not saved with the cart. */
@@ -61,7 +63,9 @@ async function remember(tx: Tx, userId: string, add?: Saved, fine: Fine = { alle
   const next = tighten({ diet: fine.meat ? 'nonveg' : fine.diet ?? before.diet, allergens: before.allergens.filter((a) => !fine.allergens.includes(a)) }, add);
   const mine = (from: Saved | undefined, a: string) => from?.allergens?.includes(a) && !from.theirs?.[a];
   const theirs = next.allergens.filter((a) => !mine({ ...row.stated, allergens: before.allergens.filter((x) => !fine.allergens.includes(x)) }, a) && !mine(add, a));
-  const stated: Saved = theirs.length ? { ...next, theirs: Object.fromEntries(theirs.map((a) => [a, add?.theirs?.[a] ?? row.stated.theirs?.[a] ?? []])) } : next;
+  const stated: Saved = theirs.length ? { ...next, theirs: Object.fromEntries(theirs.map((a) => [a, add?.theirs?.[a] ?? row.stated.theirs?.[a] ?? []])) } : { ...next };
+  const budget = add?.budget ?? row.stated.budget;
+  if (budget) stated.budget = budget;
   if (JSON.stringify(stated) !== JSON.stringify(row.stated)) await tx`update carts set stated=${tx.json(stated)} where user_id=${userId}`;
   return next;
 }
@@ -365,7 +369,7 @@ async function readCart(sql: Tx, userId: string) {
 
 function cartView(ctx: Ctx, c: Limits, lines: Line[], r?: Restaurant) {
   const total = lines.reduce((s, l) => s + l.price * l.quantity, 0);
-  const budget = ctx.user.budget;
+  const { budget } = c;
   return {
     restaurant: r ? { restaurant_id: r.id, name: r.name, is_open: r.is_open } : null,
     items: lines.map((l) => ({
@@ -413,7 +417,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string
   const sql = await db();
   let { mode = 'add', quantity = 1 } = input;
   const userId = ctx.user.id;
-  const add: Saved = { ...tighten(tighten(NO_LIMITS, ctx.keep), { allergens: newAllergens(ctx, input.exclude_allergens) }), theirs: ctx.keep?.theirs };
+  const add: Saved = { ...tighten(tighten(NO_LIMITS, ctx.keep), { allergens: newAllergens(ctx, input.exclude_allergens) }), theirs: ctx.keep?.theirs, budget: ctx.keep?.budget };
   // Saved first, on its own: if this dish is refused below, the allergy must still count for the dishes already in the cart.
   if (input.exclude_allergens?.length) await rememberForCart(userId, add);
   return sql.begin(async (raw) => {
@@ -511,10 +515,10 @@ function cartHash(user: User, lines: Line[]) {
   return createHash('sha256').update(JSON.stringify([items, user.address, user.city])).digest('hex');
 }
 
-function overLimit(user: User, total: number) {
+function overLimit({ budget }: Limits, total: number) {
   const reasons: string[] = [];
   if (total > HIGH_VALUE_LIMIT) reasons.push(`The total of ₹${total} is above ₹${HIGH_VALUE_LIMIT}.`);
-  if (user.budget != null && total > user.budget) reasons.push(`The total of ₹${total} is over the ₹${user.budget} budget.`);
+  if (budget != null && total > budget) reasons.push(`The total of ₹${total} is over the ₹${budget} budget.`);
   return reasons;
 }
 
@@ -534,7 +538,7 @@ export async function previewOrder(ctx: Ctx, excludeAllergens?: string[]) {
   const c = await currentLimits(sql, ctx);
   assertCartOk(ctx, c, lines, restaurant);
   const view = cartView(ctx, c, lines, restaurant);
-  const reasons = overLimit(ctx.user, view.total);
+  const reasons = overLimit(c, view.total);
   const id = `cnf_${randomBytes(18).toString('base64url')}`;
   const [row] = await sql.begin(async (tx) => {
     await tx`update confirmations set superseded=true where user_id=${ctx.user.id} and superseded=false`;
@@ -580,7 +584,7 @@ export async function placeOrder(ctx: Ctx, input: { confirmation_id: string; ack
     if (cartHash(user, lines) !== conf.cart_hash) return fail('CART_CHANGED', 'The cart or address changed after the preview. Call preview_order again and ask the user to confirm.');
 
     const total = lines.reduce((s, l) => s + l.price * l.quantity, 0);
-    const reasons = overLimit(user, total);
+    const reasons = overLimit(c, total);
     if (reasons.length) {
       const askedBefore = conf.ack_requested_at && (!turn || conf.ack_requested_at < turn.startedAt);
       if (!askedBefore || !input.acknowledge_over_limit) {
