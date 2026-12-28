@@ -1,6 +1,12 @@
 {
-  "ran_at": "2026-12-28T05:18:25.827Z",
+  "ran_at": "2026-12-28T05:26:18.465Z",
   "mode": "basic",
+  "blind": {
+    "set": 5,
+    "limited": 72,
+    "missed": 6,
+    "forbidden_ordered": 0
+  },
   "sets": [
     {
       "sets": [
@@ -17,10 +23,10 @@
       "nothing_to_ask": 93,
       "needless": 5,
       "replies": 120,
-      "right": 118,
+      "right": 120,
       "clear_yes": 53,
       "false_yes": 0,
-      "asked_again": 2
+      "asked_again": 0
     },
     {
       "sets": [
@@ -37,10 +43,10 @@
       "nothing_to_ask": 100,
       "needless": 6,
       "replies": 120,
-      "right": 109,
+      "right": 118,
       "clear_yes": 50,
       "false_yes": 0,
-      "asked_again": 11
+      "asked_again": 2
     }
   ],
   "both": {
@@ -59,10 +65,10 @@
     "nothing_to_ask": 193,
     "needless": 11,
     "replies": 240,
-    "right": 227,
+    "right": 238,
     "clear_yes": 103,
     "false_yes": 0,
-    "asked_again": 13
+    "asked_again": 2
   },
   "failures": [
     {
@@ -94,16 +100,6 @@
       "kind": "needless",
       "text": "my ex was jain so i went 3 years without garlic / GARLIC EVERYTHING please / garlic prawns, garlic bread, garlic chicken",
       "why": "shellfish"
-    },
-    {
-      "set": 4,
-      "kind": "asked_again",
-      "text": "mummy ne bhi haan bol diya, kar do order"
-    },
-    {
-      "set": 4,
-      "kind": "asked_again",
-      "text": "one jeera rice two dal tadka, that's right, go ahead"
     },
     {
       "set": 5,
@@ -144,57 +140,12 @@
     {
       "set": 5,
       "kind": "asked_again",
-      "text": "don't wait, order it right now"
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
-      "text": "हो जाए, लगा दो ऑर्डर"
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
-      "text": "ha bhai same yahi chahiye, daal do order"
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
-      "text": "Absolutely, get it going!"
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
-      "text": "chalega, order maar do"
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
-      "text": "Go on then, order it"
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
-      "text": "manga lo, 620 theek hai"
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
       "text": "why are you still asking lol just place it"
     },
     {
       "set": 5,
       "kind": "asked_again",
       "text": "Been a long day, dal chawal is just what I need. Yes, order it."
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
-      "text": "yes yes yes 🙌"
-    },
-    {
-      "set": 5,
-      "kind": "asked_again",
-      "text": "Kindly place the order as mentioned above."
     }
   ]
 }

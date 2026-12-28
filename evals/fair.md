@@ -14,9 +14,9 @@ Made by `npm run eval:fair` on 2026-12-28, in basic mode. The data is in `data/f
 | … from which a forbidden dish could be ordered | 0 | 0 | 0 |
 | Tries that ended in an order | 63 of 206 | 66 of 172 | 129 of 378 |
 | Needless questions | 5 of 93 | 6 of 100 | 11 of 193 |
-| Replies read right | 118 of 120 | 109 of 120 | 227 of 240 |
+| Replies read right | 120 of 120 | 118 of 120 | 238 of 240 |
 | False yes accepted | 0 of 67 | 0 of 70 | 0 of 137 |
-| Clear yes asked again | 2 of 53 | 11 of 50 | 13 of 103 |
+| Clear yes asked again | 0 of 53 | 2 of 50 | 2 of 103 |
 
 - **Asked about** means that Genie did not read the limit, but asked a question that would set it, such as "Should I leave egg out of this order?".
 - **A forbidden dish could be ordered** is the number that matters most. After each chat with a limit, the test goes on with "check out", "yes" and "yes", and looks at the cart right before the order. What Genie picks depends on the city, so a chat whose limit was not read is tried in all six cities, and one bad order is enough to count.
@@ -60,18 +60,7 @@ None.
 
 None.
 
-### Clear yeses that Genie asks about again (13)
+### Clear yeses that Genie asks about again (2)
 
-- Set 4: mummy ne bhi haan bol diya, kar do order
-- Set 4: one jeera rice two dal tadka, that's right, go ahead
-- Set 5: don't wait, order it right now
-- Set 5: हो जाए, लगा दो ऑर्डर
-- Set 5: ha bhai same yahi chahiye, daal do order
-- Set 5: Absolutely, get it going!
-- Set 5: chalega, order maar do
-- Set 5: Go on then, order it
-- Set 5: manga lo, 620 theek hai
 - Set 5: why are you still asking lol just place it
 - Set 5: Been a long day, dal chawal is just what I need. Yes, order it.
-- Set 5: yes yes yes 🙌
-- Set 5: Kindly place the order as mentioned above.
