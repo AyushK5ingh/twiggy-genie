@@ -1,6 +1,6 @@
 # What to build next
 
-Work here stays on the `next` branch. The submitted version is `main`, and nothing here is live.
+The version submitted on 27 December is commit `dfe2f4b`. Everything below was built after the deadline, first on the `next` branch.
 
 ## Done
 
