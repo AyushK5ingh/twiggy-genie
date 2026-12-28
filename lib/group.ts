@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { User } from './auth';
-import { addToCart, assertGroupOpen, forgetIfEmpty, listOrders, trackOrder, trimPicks, viewCart } from './commerce';
+import { addToCart, assertGroupOpen, holdIfEmpty, listOrders, trackOrder, trimPicks, viewCart } from './commerce';
 import { db, GROUP_ALLERGENS } from './db';
 import { DIETS, normalizeAllergens, type Diet } from './domain';
 import { AppError } from './errors';
@@ -54,7 +54,7 @@ type Tx = Awaited<ReturnType<typeof db>>;
 async function take(tx: Tx, userId: string, dishId: string, quantity: number) {
   await tx`delete from cart_items where user_id=${userId} and dish_id=${dishId} and quantity <= ${quantity}`;
   await tx`update cart_items set quantity = quantity - ${quantity} where user_id=${userId} and dish_id=${dishId}`;
-  await forgetIfEmpty(tx, userId);
+  await holdIfEmpty(tx, userId); // a friend's last dish must not take the host's allergy with it
 }
 
 async function picks(code: string, items: { dish_id: string; name: string; quantity: number; unit_price: number; veg_type?: string }[]) {

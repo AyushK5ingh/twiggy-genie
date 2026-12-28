@@ -46,7 +46,7 @@ export function GroupPage({ code }: { code: string }) {
           <section className="card stack">
             <h1>{view.host === 'Your friend' ? 'Your order is in' : `${view.host} placed the order`}</h1>
             <p>{view.order.restaurant}{view.order.status === 'DELIVERED' ? ' has delivered your food. Enjoy!' : view.order.status === 'CANCELLED' ? ': this order was cancelled.' : `, about ${view.order.minutes_left} minutes away.`}</p>
-            {view.order.status !== 'CANCELLED' && <><Route status={view.order.status} ride={view.order.ride} every={4.4} />{share}</>}
+            {view.order.status !== 'CANCELLED' && <><Route status={view.order.status} ride={view.order.ride} every={4.4} to="the person who ordered" />{share}</>}
           </section>
         ) : !view.open ? <section className="card stack"><h1>This group order is closed</h1><p>Ask {view.host === 'Your friend' ? 'your friend' : view.host} for a new link.</p></section> : !view.me ? (
           <form className="card" onSubmit={(e) => { e.preventDefault(); act('/join', { name, diet, allergens: avoid }); }}>

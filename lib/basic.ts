@@ -8,7 +8,7 @@
 import { agreesTo } from './consent';
 import { type Diet, dietAllows, dishHasAllergen, MAX_QUANTITY, normalizeAllergens } from './domain';
 import { askAbout, askAboutDiet, askedAbout, askedAboutDiet, heard, NO_LEAVE_IN, readChat, statedConstraints, unanswered, unansweredDiet } from './limits';
-import { askWhich, readCancel, whatIn } from './cancel';
+import { asksCancel, askWhich, clearRequest, readCancel, whatIn } from './cancel';
 import { baseName, nameWords, placeIn, read, withoutBrand, withoutPlaces, type Kind, type Named, type Reading } from './read';
 
 export { askedDishes } from './read';
@@ -268,6 +268,9 @@ const MORE_IDEAS = /^(?!.*\b(?:not|no|nahi|don['’]?t|instead|change|swap|repla
 const CLEAR = says(/\b(?:clear|empty) (?:all|everything|it all|sab)\b|\b(?:clear|empty|reset)\b.*\bcart\b|\bstart (?:over|again|fresh)\b|\bcart khali\b|\bcancel (?:all|everything|it all|the cart|sab)\b|\b(?:remove|delete) (?:all|everything|sab)\b|\bsab (?:hata|cancel|nikal)|\b(?:remove|delete|cancel) (?:the |my )?(?:whole|full|entire) (?:order|cart)|\bwhole (?:order|cart|list) (?:hata|cancel|remove|nikal)/);
 const REMOVE = says(/\b(?:remove|delete|take out|hata|hatao|nikal|nikalo)\b/);
 const CANCEL = says(/\bcancel\b/);
+const IS_CANCELLED = /^\W*(?:(?:so|and|ok|okay|hey|genie|wait) )*(?:(?:is|was) (?:my|the|that) order cancell?ed|has (?:my|the|that) order been cancell?ed|did (?:you|u) cancel (?:it|(?:my|the|that) order)|(?:did )?(?:my|the) order (?:get )?cancell?ed|(?:(?:my|mera) )?order cancel ho (?:gaya|gya)(?: kya)?)(?: (?:or not|yet))?\W*$/i;
+const STATUS: Record<string, string> = { PLACED: 'placed and not cancelled', ACCEPTED: 'accepted by the restaurant and not cancelled', PREPARING: 'being cooked', OUT_FOR_DELIVERY: 'on its way', DELIVERED: 'already delivered' };
+const KEPT = 'I haven’t cancelled anything. Say **clear my cart** if you don’t want it.';
 const CHANGE = says(/\b(swap|instead|replace|change)\b/);
 /** "No", "not yet" and "wait" answer "Shall I place it?" with a no. */
 const NO_WORDS = new Set("no nope nah nahi nahin nhi na not yet wait ruko ruk jao hold on abhi thanks thank you later maybe actually now sorry sec second minute moment hmm yaar bhai arre pls please ok okay let lets me think thinking lemme sure just a i ill i'll will decide check checking first with everyone my wife husband friend friends ask it".split(' '));
@@ -554,7 +557,7 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
 
   // ------------------------------------------------------ a yes to the order
 
-  if (last && agreesTo(text, cart)) {
+  if (last && agreesTo(text, cart) && !asksCancel(lastReply)) { // a yes to "Do you want to cancel this order?" never buys the cart
     const state = await call('__pending_confirmation', {});
     if (!state.confirmation_id || !state.shown) return show(state.confirmation_id && lastReply.includes('Reply **yes** to') ? 'Your cart or profile changed since I showed you the order, so please check it again.' : '');
     const order = await call('place_order', { confirmation_id: state.confirmation_id, acknowledge_over_limit: state.asked_again || undefined });
@@ -624,6 +627,11 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   // ------------------------------------------------- placed orders and stops
 
   const live = (o: any) => !o.error && !['DELIVERED', 'CANCELLED'].includes(o.status);
+  // "Is my order cancelled?" asks how the newest order stands. It cancels nothing, so it is answered before anything can.
+  if (IS_CANCELLED.test(history.at(-1)!.text)) {
+    const [o] = (await call('__orders', {})).orders ?? [];
+    if (o) return `${o.status === 'CANCELLED' ? `Yes, order **${o.order_id}** is cancelled.` : `No, order **${o.order_id}** is ${STATUS[o.status]}.`}${aside}`;
+  }
   if (/\b(?:anything|something|it|that|this|order|ho gaya|hua)\b.*\b(?:ordered|placed|booked|confirmed|done|order (?:hua|ho gaya))\b/.test(t) && asking) {
     const o = await call('track_order', {});
     return live(o) ? `Yes. Order **${o.order_id}** from ${o.restaurant.name} is placed.${then}` : `No, nothing is on its way.${then || ' Your cart is empty.'}`;
@@ -646,7 +654,8 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
       lines.push(c && !c.error ? `Order **${o.order_id}** is cancelled: ${whatIn(o)}.` : tooLate(o));
     }
     const others = mayCancel.filter((o) => o.can_cancel && !stop.orders.includes(o));
-    return `${lines.join('\n\n')}${!done && others.length ? ` Nothing else was cancelled.\n\n${which()}` : then}`;
+    // No "reply yes" here: the next yes may be about the cancelling, so the order is shown again before one can place it.
+    return `${lines.join('\n\n')}${!done && others.length ? ` Nothing else was cancelled.\n\n${which()}` : aside}`;
   }
   if (placed && !last && !asks(text) && (r.count || r.swap || r.dishes.some((d) => d.act === 'drop') || (r.dishes.length > 0 && /\b(?:make|change|wait|actually|instead|reduce|increase|only|not)\b/.test(t)))) {
     return `Order **${placed}** is already placed, so I can’t change it. Say **cancel my order** if the restaurant should stop, and then tell me what you want instead. You can also name a dish to start a second order.`;
@@ -659,10 +668,11 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   }
   // "Cancel the idli" is about one dish. Everything else about cancelling is about a whole order, and it must be clear which one.
   if (/\bcancel/.test(t) && !r.dishes.length) {
-    if (last && /^\W*(?:should i |do i )?cancel(?: (?:it|this|that|(?:the |my )?order))?\W*\?\s*$/i.test(text)) return `I haven’t cancelled anything. Say **clear my cart** if you don’t want it.${then}`;
+    if (last && /^\W*(?:should i |do i )?cancel(?: (?:it|this|that|(?:the |my )?order))?\W*\?\s*$/i.test(text)) return `${KEPT}${then}`;
     if (!CANCEL(t) || /\b(?:how|can i|could i|what|if|why)\b/.test(t)) return `I haven’t cancelled anything. To cancel, say **cancel my order**. You can do that until the restaurant starts cooking.${then}`;
     if (!last) return mayCancel.length ? which() : 'Your cart is empty, and you have no order to cancel.';
     if (mayCancel.some((o) => o.can_cancel) && !/\b(?:this|cart)\b/.test(t)) return which();
+    if (!clearRequest(history.at(-1)!.text)) return `${KEPT}${then}`; // a cart is emptied only on a clear request
     await remove(items);
     const way = mayCancel.findLast(live);
     return way ? `Nothing new was ordered. Your earlier order **${way.order_id}** is still on its way.` : 'Nothing was ordered.';

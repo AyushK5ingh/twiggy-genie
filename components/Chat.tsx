@@ -5,7 +5,7 @@ import { modelLabel } from '@/lib/model-label';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, rupees, type Cart, type Group, type Order, type Profile } from './api';
+import { api, notSaved, rupees, type Cart, type Group, type Order, type Profile } from './api';
 import { GoodNow } from './GoodNow';
 import { Mark, Route } from './Route';
 import type { Place } from './Menu';
@@ -203,7 +203,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
     if (basket.saving) setSaving(true);
     const problem = await basket.save();
     sending.current = false; setSaving(false);
-    if (problem) return setUnsent(`Your last change was not saved, so this was not sent. ${problem.message}`);
+    if (problem) return setUnsent(`${notSaved(problem)}, so this was not sent. ${problem.message}`);
     begin(); sendMessage({ text: text.trim() }); setInput('');
   };
   const byKey = useRef(false); // a button was used from the keyboard, so the focus has to go on to what comes next

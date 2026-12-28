@@ -17,6 +17,7 @@ export function useCart(onEdit: (saved: boolean) => void) {
   const unsaved = useRef(new Map<string, number>());
   const timer = useRef(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const running = useRef<Promise<ApiError | undefined>>(undefined); // the save that is not done yet
   const writes = useRef(0), reads = useRef(0), shown = useRef(0);
   const edited = useRef(onEdit);
   useEffect(() => { edited.current = onEdit; });
@@ -37,10 +38,14 @@ export function useCart(onEdit: (saved: boolean) => void) {
   const load = useCallback(() => read(() => api<Cart>('/api/cart'), (c) => c), [read]);
   const loadMenu = useCallback((place: string) => read(() => api<CartMenu>(`/api/menu?restaurant=${encodeURIComponent(place)}`), (m) => m.cart), [read]);
 
-  /** Saves what is waiting. The result is the problem, if there was one: then the number goes back to what the cart really has. */
+  /**
+   * Saves what is waiting. The result is the problem, if there was one: then the number goes back to what the cart really has.
+   * A save that was already running counts too, or a message sent while it hangs would go out without the tap.
+   */
   const save = useCallback(() => {
     clearTimeout(timer.current);
-    return inTurn(async () => {
+    const before = running.current;
+    const mine = inTurn(async () => {
       const settle = (dish: string, change: number) => setTaps((t) => ({ ...t, [dish]: (t[dish] ?? 0) - change }));
       let failed: ApiError | undefined;
       while (unsaved.current.size) {
@@ -59,8 +64,12 @@ export function useCart(onEdit: (saved: boolean) => void) {
         settle(dish_id, change);
       }
       if (failed) { setError(failed); await api<Cart>('/api/cart').then(setCart).catch(() => {}); }
-      return failed;
+      return failed ?? before;
     });
+    running.current = mine;
+    const done = () => { if (running.current === mine) running.current = undefined; };
+    mine.then(done, done);
+    return mine;
   }, [inTurn, setCart]);
 
   const change = (dish_id: string, by: 1 | -1) => {

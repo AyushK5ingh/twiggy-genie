@@ -25,6 +25,26 @@ const AFTER = / (?:please|pls|plz|now|right now|asap|immediately|right away|quic
 const NTH = [['first', '1st', 'pehla', 'pehli', 'pahla'], ['second', '2nd', 'dusra', 'dusri', 'doosra', 'doosri'], ['third', '3rd', 'teesra', 'teesri'], ['fourth', '4th', 'chautha'], ['fifth', '5th']];
 const ONE = '(?: (?:order|one|wala|wali|wala order|order wala|wali order))?';
 
+/** True when the reply holds our own question, so a yes to it is about a placed order and never about the cart. */
+export const asksCancel = (reply: string) => reply.search(ROW) >= 0;
+
+// "cancel my order?" is a question, "can you cancel my order?" is not.
+const tidy = (text: string) => ` ${text.replace(/\?\s*$/, (q) => (/^\W*(?:please )?(?:can|could) (?:you|u) /.test(text) ? '' : q)).replace(/twg-/g, 'twg').replace(/[.,!;:()"×-]+/g, ' ')} `.replace(/\s+/g, ' ').trim();
+/** Without the polite words around it. */
+function bare(s: string) {
+  for (const re of [POLITE, AFTER]) for (let was = ''; was !== s;) { was = s; s = s.replace(re, ''); }
+  return s;
+}
+
+const WHOLE = '(?:it|this|that|all|everything|sab|(?:(?:the|my) )?(?:(?:whole|full|entire) )?(?:order|cart))';
+const EMPTY_IT = new RegExp(`^(?:${CANCEL}(?: ${DO})?(?: ${WHOLE})?|(?:${WHOLE}(?: ko)? )?${CANCEL}(?: ${DO})?)$`);
+/** A clear request to cancel, matched as a whole: it may empty the cart. "Cancel charges" and "do you cancel orders" are not one. */
+export const clearRequest = (message: string) => {
+  const text = message.toLowerCase().replace(/[’‘]/g, "'");
+  const end = text.match(/[.,?!]\s*(then\b[^?]*)$/)?.[1] ?? text; // "the place is closed? then cancel"
+  return EMPTY_IT.test(bare(tidy(end).replace(/^(?:never ?mind|nvm) /, '')));
+};
+
 /** `placed` holds the orders of the last minutes, the oldest first, also those that are cancelled or delivered. */
 export function readCancel<O extends Placed>(message: string, placed: O[], cart: { name: string }[], lastReply: string): Cancel<O> {
   const text = message.toLowerCase().replace(/[’‘]/g, "'");
@@ -32,16 +52,16 @@ export function readCancel<O extends Placed>(message: string, placed: O[], cart:
   const says = ABOUT.test(text);
   if (!placed.length || (!says && !list.length)) return { do: 'none' };
 
-  // "cancel my order?" is a question, "can you cancel my order?" is not. Other letters and signs than these could mean anything.
-  let s = ` ${text.replace(/\?\s*$/, (q) => (/^\W*(?:please )?(?:can|could) (?:you|u) /.test(text) ? '' : q)).replace(/twg-/g, 'twg').replace(/[.,!;:()"×-]+/g, ' ')} `.replace(/\s+/g, ' ').trim();
+  // Other letters and signs than these could mean anything.
+  let s = tidy(text);
   const strange = /[^a-z0-9 ']/.test(s) || s.length > 120;
   if (!says) {
     if (/^(?:no|nope|nah|none|neither|nothing|nahi|nahin|koi nahi|leave|keep|never ?mind|don't|dont)\b/.test(s)) return { do: s.split(' ').length < 6 ? 'no' : 'none' };
     if (strange) return { do: 'none' };
+    if (/^(?:ok|okay)$/.test(s)) return { do: 'ask' }; // may also mean "fine, nothing was cancelled"
     if (YES.test(s)) return list.length === 1 ? { do: 'cancel', orders: list } : { do: 'ask' };
   }
-  for (let was = ''; was !== s;) { was = s; s = s.replace(POLITE, ''); }
-  for (let was = ''; was !== s;) { was = s; s = s.replace(AFTER, ''); }
+  s = bare(s);
 
   let which: string | undefined;
   if (!says) which = s;
@@ -56,11 +76,12 @@ export function readCancel<O extends Placed>(message: string, placed: O[], cart:
   if (which === undefined || (says && DONT.test(text))) return unclear;
   which = which.replace(/^(?:the|my|this|that|mera|meri|mere|ye|yeh|wo|woh) /, '');
 
-  // No description: only one order, and nothing in the cart that could be meant instead.
+  // No description: only one order, and nothing in the cart that could be meant instead. After our own question it is the order we asked about.
   if (/^(?:|the|my|it|this|that|order|this one|that one|this order|that order)$/.test(which)) {
     if (!says) return { do: 'none' };
-    if (cart.length) return { do: 'none' };
-    return live.length === 1 ? { do: 'cancel', orders: live } : { do: 'ask' };
+    if (cart.length && !list.length) return { do: 'none' };
+    const those = list.length ? list : live;
+    return those.length === 1 ? { do: 'cancel', orders: those } : { do: 'ask' };
   }
   const all = which.match(/^(?:(both|dono|donon)|all|everything|every order|sab|saare|sare)(?: (?:of them|(?:the |my )?orders?|of my orders))?$/);
   if (all) {
@@ -100,11 +121,12 @@ export function readCancel<O extends Placed>(message: string, placed: O[], cart:
   const parts = (name: string) => [...nameWords(name), ...name.toLowerCase().split(/[^a-z]+/).filter(Boolean)];
   const has = (name: string) => words.length > 0 && words.every((w) => parts(name).includes(w));
   if (which) {
-    if (cart.some((c) => has(c.name))) return { do: order && live.some((o) => o.items.some((i) => has(i.name))) ? 'ask' : 'none' };
+    // Also in the cart: after our own question too it is not clear which of the two is meant. "2 pav bhaji" is a new wish.
+    if (cart.some((c) => has(c.name))) return { do: (order || (list.length && (says || !dish?.[1]))) && live.some((o) => o.items.some((i) => has(i.name))) ? 'ask' : 'none' };
     near = near.filter((o) => o.items.some((i) => has(i.name)));
   } else if (near === live) return unclear;
   if (!says && !near.length) return { do: 'none' };
-  if (near.length !== 1 || (cart.length && !order && which)) return { do: near.length || !cart.length || order ? 'ask' : 'none' };
+  if (near.length !== 1 || (cart.length && !order && !list.length && which)) return { do: near.length || !cart.length || order ? 'ask' : 'none' };
   const [one] = near;
   const amount = dish?.[1] && which ? Number(dish[1]) || 1 : undefined;
   if (!says && amount) return { do: 'none' }; // "2 pav bhaji" is a new wish, not an answer

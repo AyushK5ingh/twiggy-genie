@@ -811,4 +811,33 @@ describe('what a release review found', () => {
     c.startOver();
     expect(await c.say(`${name} from Chaat Hub 1 at ₹343`)).toMatch(/× Masala Dosa \(Combo\), ₹343\n/);
   });
+  it('never takes a yes to "cancel this order?" for the cart', async () => {
+    for (const answer of ['yes', 'yes cancel it', 'cancel it']) {
+      const c = await chat();
+      await c.say('masala dosa'); await c.say('yes'); await c.say('pav bhaji');
+      expect(await c.say('cancel my order')).toMatch(/Do you want to cancel this order\?/);
+      expect(await c.say(answer), answer).toMatch(/^Order \*\*TWG-\S+ is cancelled: 1 × Masala Dosa/);
+      expect(await c.cart()).toMatch(/^1 pav bhaji/);
+      expect(await c.say('yes'), answer).toMatch(/Shall I place it/); // shown again before a yes can buy it
+      expect(await c.order()).toBe('CANCELLED');
+    }
+  });
+  it('keeps the cart when "cancel" is not a clear request', async () => {
+    const c = await chat();
+    await c.say('pav bhaji');
+    for (const t of ['should i cancel', 'is cancel free', 'can you cancel orders?', 'do you cancel orders', 'cancel charges', 'cancel policy', 'cancel ho sakta hai kya', 'cancel button kaha hai', 'the restaurant may cancel my order']) {
+      expect(await c.say(t), t).toMatch(/I haven’t cancelled anything/);
+      expect(await c.cart(), t).toMatch(/^1 pav bhaji/);
+    }
+    expect(await c.order()).toBeNull();
+  });
+  it('says how the newest order stands when asked whether it is cancelled', async () => {
+    const c = await chat();
+    await c.say('masala dosa'); await c.say('yes');
+    const asked = ['is my order cancelled?', 'was my order cancelled', 'did you cancel my order'];
+    for (const t of asked) expect(await c.say(t), t).toMatch(/^No, order \*\*TWG-\S+ is placed/);
+    expect(await c.order()).toBe('PLACED');
+    await c.say('cancel my order');
+    for (const t of asked) expect(await c.say(t), t).toMatch(/^Yes, order \*\*TWG-\S+ is cancelled\.$/);
+  });
 });

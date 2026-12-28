@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asks } from '../lib/asks';
-import { agreedToCancel, askWhich, readCancel } from '../lib/cancel';
+import { agreedToCancel, asksCancel, askWhich, clearRequest, readCancel } from '../lib/cancel';
 
 /** What a message cancels, with two or three orders that are easy to mix up. A = pav bhaji, placed first. B = masala dosa. C = masala dosa and two idli. */
 const o = (id: string, place: string, items: [number, string][], status = 'PLACED') => ({ order_id: `TWG-${id}`, status, can_cancel: ['PLACED', 'ACCEPTED'].includes(status), restaurant: { name: place }, items: items.map(([quantity, name]) => ({ quantity, name })) });
@@ -39,7 +39,22 @@ for (const t of ['2', 'cancel number 2', 'cancel order 2', 'dusra cancel karo', 
 for (const t of ['i want the pav bhaji', '2 pav bhaji', 'i want both', 'pav bhaji and masala dosa']) T.push([t, two, 'none', [], LIST]);
 T.push(['cancel number 1', two, 'ask', [], 'You have two orders:\n1. Masala Dosa from Chaat Hub 1\n2. Pav Bhaji from Urban Junction 109'], ['cancel the second order', [goneA, M, V], 'ask'], ['yes', [M], 'cancel B', [], askWhich([M])], ['yes please cancel it', [M], 'cancel B', [], askWhich([M])], ['yes but not now', [M], 'none', [], askWhich([M])]);
 
+// A full cart next to our own question: a yes, or the name of a listed order, answers the question and not the cart.
+const cart = ['Pav Bhaji (Special)'];
+for (const t of ['yes', 'yes cancel it', 'yes cancel', 'cancel it', 'cancel my order', 'masala dosa', 'chaat hub']) T.push([t, [M], 'cancel B', cart, askWhich([M])]);
+for (const t of ['yes', 'yes cancel it', 'cancel it', 'cancel']) T.push([t, two, 'ask', ['Idli Sambar'], LIST]);
+T.push(['pav bhaji', two, 'ask', cart, LIST], ['cancel the pav bhaji', two, 'ask', cart, LIST], ['masala dosa', [M, X], 'ask', cart, askWhich([M, X])]);
+for (const t of ['i want the pav bhaji', '2 pav bhaji', 'yes add a coke', 'yes but not now']) T.push([t, two, 'none', cart, LIST]);
+T.push(['ok', [M], 'ask', [], askWhich([M])], ['okay', [M], 'ask', ['Pav Bhaji'], askWhich([M])], ['ok yes', [M], 'cancel B', [], askWhich([M])]);
+
 describe('cancelling a placed order', () => {
+  it('knows its own question', () => {
+    expect([asksCancel(LIST), asksCancel(LIST), asksCancel('Should I cancel your order?')]).toEqual([true, true, false]);
+  });
+  it('empties a cart only for a request that is clear as a whole', () => {
+    for (const t of ['cancel', 'cancel it', 'cancel this', 'cancel that', 'cancel all', 'cancel everything', 'cancel my order', 'cancel the order', 'cancel my cart', 'order cancel kar do', 'sab cancel karo', 'actually cancel all', 'can you cancel my order?', 'never mind, cancel everything', 'the place is closed? then cancel']) expect(clearRequest(t), t).toBe(true);
+    for (const t of ['should i cancel', 'is cancel free', 'can you cancel orders?', 'do you cancel orders', 'cancel charges', 'cancel policy', 'cancel ho sakta hai kya', 'cancel button kaha hai', 'the restaurant may cancel my order', 'cancel?', 'cancel it?']) expect(clearRequest(t), t).toBe(false);
+  });
   it.each(T.map(([t, placed, want, cart, reply]) => ({ t, placed, want, cart, reply })))('"$t" means $want', ({ t, placed, want, cart, reply }) => expect(say(t, placed, cart, reply)).toBe(want));
   it('gives every order in the question its own button, with its number', () => {
     expect(asks(LIST)).toEqual({ about: 'next', dishes: [{ label: 'Cancel 1 × Pav Bhaji (Special)', say: 'cancel order TWG-AAAA1111' }, { label: 'Cancel 1 × Masala Dosa (Combo)', say: 'cancel order TWG-BBBB2222' }] });

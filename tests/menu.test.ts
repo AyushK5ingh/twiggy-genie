@@ -3,6 +3,7 @@ import { POST as cartRoute } from '../app/api/cart/route';
 import { POST as chatRoute } from '../app/api/chat/route';
 import { POST as groupOpen } from '../app/api/group/route';
 import { GET as groupView } from '../app/api/group/[code]/route';
+import { POST as groupItems } from '../app/api/group/[code]/items/route';
 import { POST as groupJoin } from '../app/api/group/[code]/join/route';
 import { GET as menuRoute } from '../app/api/menu/route';
 import { createUser, issueToken } from '../lib/auth';
@@ -139,6 +140,32 @@ describe('whose cart it is', () => {
     await add(before.dishes[0].dish_id);
     await placeOrder({ user }, { confirmation_id: (await previewOrder({ user })).confirmation_id });
     expect((await menu(`?restaurant=${before.restaurant.restaurant_id}`)).checked.allergens).toEqual([]);
+  });
+
+  it('keeps the host’s allergy when a friend takes the last dish out', async () => {
+    const { user, token, add, menu, say } = await person({ diet: 'nonveg' });
+    await say('one lemon rice, I am allergic to dairy');
+    const { group } = await (await groupOpen(request('/api/group', token, {}), {})).json();
+    const params = { params: Promise.resolve({ code: group.code }) };
+    const joined = await groupJoin(request(`/api/group/${group.code}/join`, undefined, { name: 'Ravi', diet: 'veg', allergens: [] }), params);
+    const cookie = joined.headers.get('set-cookie')!.split(';')[0];
+    const [item] = (await viewCart({ user })).items;
+    const place = (await menu()).restaurant.restaurant_id;
+    const friend = (change: number) => groupItems(request(`/api/group/${group.code}/items`, undefined, { dish_id: item.dish_id, change }, cookie), params);
+    expect((await friend(1)).status).toBe(200);
+    await add(item.dish_id, -item.quantity);
+    expect((await friend(-1)).status).toBe(200);
+    expect((await viewCart({ user })).items).toHaveLength(0);
+    expect((await menu(`?restaurant=${place}`)).checked.allergens).toEqual(['dairy']);
+  });
+
+  it('tells a person, not an assistant, why a dish from another restaurant is refused', async () => {
+    const { add } = await person({ diet: 'veg' });
+    await add(veg.id);
+    const [other] = await sql<{ id: string }[]>`select d.id from dishes d join restaurants r on r.id=d.restaurant_id
+      where r.city='Bengaluru' and r.is_open and r.id<>${PLACE} and d.veg_type='veg' order by d.id limit 1`;
+    const [{ name }] = await sql<{ name: string }[]>`select name from restaurants where id=${PLACE}`;
+    expect((await add(other.id)).error).toEqual({ code: 'DIFFERENT_RESTAURANT', message: `Your cart has dishes from ${name}. One order can only come from one restaurant.` });
   });
 
   it('counts a tap of the user and a tap of a friend at the same moment', async () => {

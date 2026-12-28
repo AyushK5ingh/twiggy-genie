@@ -71,6 +71,10 @@ The version submitted on 27 December is commit `dfe2f4b`. Everything below was b
 - [x] **Install it like an app.** A manifest and icons. No offline page: it would need a service worker, and an ordering app that shows old carts offline does more harm than good.
   Verified for all three: 486 tests, 46 of 46 basic evals, 12 of 12 conversations, and all browser walkthroughs with a new one for the menu and the map, at 360 and 1280 pixels, in dark mode and with the default text size at up to 32 px. Not verified: with a real AI model, on Vercel, on a real phone, or an actual install on a home screen.
 
+- [x] **A check of the menu and map version, which stopped it too.** With one order placed and a new dish in the cart, a yes to "Do you want to cancel this order?" was taken for the cart. "Should I cancel?" and "cancel policy" emptied a cart. After a friend removed the last dish, the menu forgot an allergy that the host had said in the chat.
+  A yes now answers the question that was asked, a cart is emptied only by a clear request, and the allergy stays. A request that hangs ends after 15 seconds, and a message is never sent before the last tap is saved. The answer to "is my order cancelled?" comes from the order.
+  Verified: 514 tests, 46 of 46 basic evals, 12 of 12 conversations, the fair test unchanged, all browser walkthroughs, and a cart save that never answers, in a browser. One walkthrough about a friend adding dishes at the same moment failed once and then passed five times. Not verified: with a real AI model, on Vercel, or on a real phone.
+
 ## Open, best first
 
 - [ ] **Order again in one tap.** Past orders with their date and total, and a button that checks today's price, opening and the user's limits before it fills the cart. (value 3 of 5, effort 2 of 5)

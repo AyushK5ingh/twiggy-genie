@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { api, ApiError, type Group, type Order, type Profile } from './api';
+import { api, ApiError, notSaved, type Group, type Order, type Profile } from './api';
 import { Chat, forgetChat } from './Chat';
 import { Menu, type Place } from './Menu';
 import { SidePanel } from './SidePanel';
@@ -123,7 +123,7 @@ export function App() {
   const showOrder = async (byKey: boolean) => { if (await saveCart()) return; back(stepsOpen()); setAsk({ text: 'Show my order', byKey }); };
   // Whatever way the menu closes, the last taps are saved right away. If that fails there, the chat says it.
   useEffect(() => {
-    if (menu) return () => { saveCart().then((e) => { if (e && matchMedia(NARROW).matches && !history.state?.cart) setNews((n) => [...n, `Your last change was not saved. ${e.message}`]); }); };
+    if (menu) return () => { saveCart().then((e) => { if (e && matchMedia(NARROW).matches && !history.state?.cart) setNews((n) => [...n, `${notSaved(e)}. ${e.message}`]); }); };
   }, [menu, saveCart]);
 
   const leave = () => { setEditing(false); back(stepsOpen()); setAsk(null); basket.forget(); setOrders([]); takeGroup(null); setNews([]); setUser(null); };

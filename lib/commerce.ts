@@ -101,7 +101,8 @@ export async function holdLimits(userId: string, said: Saved) {
   await sql`update carts set stated=${sql.json({ ...limits, hold: true })} where user_id=${userId} and not exists (select 1 from cart_items where user_id=${userId})`;
 }
 
-const holdIfEmpty = (tx: Tx, userId: string) =>
+/** A dish was taken out one by one: limits said in the chat stay for the next one. */
+export const holdIfEmpty = (tx: Tx, userId: string) =>
   tx`update carts set stated = case when coalesce(stated->>'diet', 'nonveg') <> 'nonveg' or jsonb_array_length(coalesce(stated->'allergens', '[]')) > 0
     then (stated - 'budget') || '{"hold":true}' else '{}' end where user_id=${userId} and not exists (select 1 from cart_items where user_id=${userId})`;
 
