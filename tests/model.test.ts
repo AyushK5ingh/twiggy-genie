@@ -189,9 +189,9 @@ describe('Genie with a model', () => {
     quota = Infinity;
     try {
       hasty = b.order_id;
-      for (const t of ['cancel the first order', 'should i cancel the second order', 'cancel my order', "don't cancel the masala dosa", 'thanks']) expect(await say(t), t).toBe('CANCEL_NOT_CLEAR');
-      expect(await say('yes', `Should I cancel the Pav Bhaji from ${a.restaurant.name}?`)).toBe('CANCEL_NOT_CLEAR');
-      expect(await say('no', `Should I cancel the Masala Dosa from ${b.restaurant.name}?`)).toBe('CANCEL_NOT_CLEAR');
+      for (const t of ['cancel the first order', 'should i cancel the second order', 'cancel my order', "don't cancel the masala dosa", 'thanks']) expect(await say(t), t).toMatch(/^CANCEL_NOT_CLEAR\n\nWhich order do you want to cancel\?\n\n1\. .*\(\*\*cancel order /);
+      expect(await say('yes', `Should I cancel the Pav Bhaji from ${a.restaurant.name}?`)).toContain('CANCEL_NOT_CLEAR');
+      expect(await say('no', `Should I cancel the Masala Dosa from ${b.restaurant.name}?`)).toContain('CANCEL_NOT_CLEAR');
       expect(await open()).toEqual([b.order_id, a.order_id]);
       await say('yes', `Should I cancel the Masala Dosa from ${b.restaurant.name}?`);
       expect(await open()).toEqual([a.order_id]);

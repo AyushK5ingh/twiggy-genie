@@ -3,10 +3,10 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
 import { askedDishes, basicReply, doubtAbout, hasDetail, previewText, type History } from './basic';
-import { askedToCancel, readCancel } from './cancel';
+import { agreedToCancel, askWhich, readCancel } from './cancel';
 import { holdLimits, pendingConfirmation, recentOrders, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
-import { agreesTo, answeredReply, asksToOrder, budgetSaid, INVITE, showsOrder, soundsLikeOrdering, isAffirmative } from './consent';
+import { agreesTo, answeredReply, asksToOrder, budgetSaid, INVITE, showsOrder, soundsLikeOrdering } from './consent';
 import { tighten } from './domain';
 import { heard, readChat, statesLimit, type Saved } from './limits';
 import { candidates, rest } from './llm';
@@ -165,19 +165,16 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     return { error: { code: 'SUBSTITUTE_NEEDS_YES', message: `${user.city} has no ${wanted} that is open and safe for this user, so ${dish.name} was not added. Tell the user that, offer ${dish.name} by name with its price and restaurant, and ask if they want it. Do not call more tools now.` } };
   };
 
-  // A model may pick the wrong order, or take "should I cancel?" as a wish. A cancelled order cannot come back, so code reads the message too.
+  // A model may pick the wrong order, or take "should I cancel?" as a wish. A cancelled order cannot come back, so the user's own words decide.
+  let whichOrder = ''; // the question with a button for each order, added to the reply when the model was refused
   const refuseCancel = (args: Record<string, unknown>) => {
-    const asked = replies.at(-1) ?? '';
-    const read = readCancel(latest, [...orders].reverse(), before.items, asked);
-    const id = String(args.order_id ?? '').trim().toUpperCase();
+    const placedFirst = [...orders].reverse(), id = String(args.order_id ?? '').trim().toUpperCase();
+    const read = readCancel(latest, placedFirst, before.items, lastReply);
     if (read.do === 'cancel' && read.orders.some((o) => o.order_id === id)) return null;
-    // "Yes" to "Should I cancel the Pav Bhaji from Urban Junction 109?"
-    const about = askedToCancel(asked, orders);
-    if (read.do === 'none' && about.length === 1 && about[0].order_id === id && isAffirmative(latest)) return null;
-    const why = read.do === 'no' ? 'The user asked about cancelling or said not to. Nothing was cancelled. Answer them.'
-      : read.do === 'part' ? 'The user named one dish of an order with more in it. A placed order cannot be changed, only cancelled as a whole. Say so, and ask if they want that.'
-      : 'It is not clear that the user wants to cancel this order. Nothing was cancelled. Ask them which one to cancel, and name each order by its dishes and restaurant.';
-    return { error: { code: 'CANCEL_NOT_CLEAR', message: why } };
+    if (read.do !== 'no' && agreedToCancel(latest, placedFirst, lastReply)?.order_id === id) return null;
+    const open = read.do === 'part' ? [read.order] : placedFirst.filter((o) => o.can_cancel);
+    if (open.length) whichOrder = askWhich(open);
+    return { error: { code: 'CANCEL_NOT_CLEAR', message: `Nothing was cancelled, because the user has not clearly asked to cancel exactly this order. Say in one sentence that nothing is cancelled${read.do === 'part' ? ' and that a placed order can only be cancelled as a whole' : ''}. The app adds the question and a button for each order below your reply, so do not ask it yourself.` } };
   };
 
   try {
@@ -248,8 +245,9 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
               yield { type: 'text', delta: `\n\nYour order is ${before.items.map((x) => `${x.quantity} × ${x.name}`).join(', ')} for **₹${before.total.toLocaleString('en-IN')}**. ${INVITE}` };
             }
             // The model may have missed a food or a diet that the app could not read for sure. Code asks, so that the next yes answers this and orders nothing.
-            const doubt = placed ? '' : doubtAbout(options.said ?? history, chat, (await viewCart(ctx)).items);
+            const doubt = placed || whichOrder ? '' : doubtAbout(options.said ?? history, chat, (await viewCart(ctx)).items);
             if (doubt) yield { type: 'text', delta: `\n\n${doubt}` };
+            if (whichOrder) yield { type: 'text', delta: `\n\n${whichOrder}` };
             yield { type: 'done', model: used, usage, toolCalls };
             return;
           }

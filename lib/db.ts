@@ -82,12 +82,12 @@ create table if not exists group_picks (
   primary key (member_id, dish_id));
 `;
 
-const CART_LIMITS = `alter table carts add column if not exists stated jsonb not null default '{}'; alter table carts add column if not exists stopped text`;
+const CART_LIMITS = `alter table carts add column if not exists stated jsonb not null default '{}'; alter table carts add column if not exists stops text[] not null default '{}'`;
 
 async function migrateAndSeed(sql: Sql) {
   await seed(sql);
   const [{ groups, limits }] = await sql`select to_regclass('public.group_picks') is not null as groups,
-    exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'carts' and column_name = 'stopped') as limits`;
+    exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'carts' and column_name = 'stops') as limits`;
   if (groups && limits) return;
   await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(727001)`; await tx.unsafe(GROUP_TABLES); await tx.unsafe(CART_LIMITS); });
 }

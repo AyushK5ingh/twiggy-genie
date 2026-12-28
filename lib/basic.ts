@@ -816,7 +816,7 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   function which() {
     const open = mayCancel.filter((o) => o.can_cancel);
     const cartToo = last ? `\n\nOr say **clear my cart** to empty the cart, which has ${listed(items)}.` : '';
-    if (open.length) return `${askWhich(open)}${cartToo}`;
+    if (open.length) return `I haven’t cancelled anything yet. ${askWhich(open)}${cartToo}`;
     return mayCancel.length ? `${tooLate(mayCancel.findLast(live) ?? mayCancel.at(-1))}${cartToo}` : `You have no order to cancel.${then}`;
   }
   function tooLate(o: any) {
@@ -1028,9 +1028,11 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   /** Adds, removes, swaps and counts the dishes that were named. */
   async function dishes(first?: string): Promise<string> {
     // "2 masala dosa", right after a list with one masala dosa: that one, at the price in the list.
-    const row = !first && !last && !restaurant && r.dishes.length === 1 && wanted.length === 1 && !wanted[0].kind && lastReply.includes(LISTED) && !f.max_price && !f.cuisine && !f.min_spice && !f.max_spice && !r.max_eta_minutes
-      ? [...lastReply.matchAll(ROW)].filter((x) => has(x[1], wanted[0].words)) : [];
-    if (row && row.length === 1) return choose(row[0][1], row[0][2], wanted[0].n ?? r.people ?? 1);
+    // Only when the other words of the message are in that row too. "Large", "without onion" and "no dairy" need a new look at the menu.
+    const others = t.replace(/[^a-z]+/g, ' ').replace(/\b(?:the|a|an|one|two|three|four|five|x|plates?|please|pls|plz|i|want|like|would|will|have|take|get|me|give|ok|okay|yes|add|order|for|of|us)\b/g, ' ').split(' ').filter(Boolean);
+    const row = !first && !last && !restaurant && r.dishes.length === 1 && wanted.length === 1 && !wanted[0].kind && lastReply.includes(LISTED) && !limits
+      ? [...lastReply.matchAll(ROW)].filter((x) => has(x[1], wanted[0].words) && others.every((w) => `${x[1].toLowerCase()} `.match(new RegExp(`\\b${w.replace(/s$/, '')}s?\\b`)))) : [];
+    if (row.length === 1) return choose(row[0][1], row[0][2], wanted[0].n ?? r.people ?? 1);
     const notes: string[] = first ? [first] : [];
     if (r.unsure) notes.push(`I wasn’t sure what “${r.unsure}” means, so I left that part out.`);
     if (NOTE.test(t)) notes.push(NO_NOTES);

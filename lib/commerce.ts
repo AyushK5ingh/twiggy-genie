@@ -32,8 +32,8 @@ export type Ctx = {
 
 /** Every change by Genie takes this lock first. Stop writes to the same row, so a change is either saved before Stop has answered, or never. */
 async function lockCart(tx: Tx, ctx: Ctx) {
-  const [row] = await tx<{ stopped: string | null }[]>`select stopped from carts where user_id=${ctx.user.id} for update`;
-  if (ctx.run && row?.stopped === ctx.run) throw new AppError('STOPPED', 'The user pressed Stop, so nothing was changed.', 409);
+  const [row] = await tx<{ stops: string[] }[]>`select stops from carts where user_id=${ctx.user.id} for update`;
+  if (ctx.run && row?.stops.includes(ctx.run)) throw new AppError('STOPPED', 'The user pressed Stop, so nothing was changed.', 409);
 }
 
 type Tx = Awaited<ReturnType<typeof db>>;
@@ -709,10 +709,10 @@ export async function listOrders(ctx: Ctx) {
   return Promise.all(rows.map((r) => trackOrder(ctx, r.id)));
 }
 
-/** Remembers which chat message was stopped. It waits for a change to the cart that is being saved at this moment, so what the page reads afterwards is final. */
+/** Remembers which chat messages were stopped, because an earlier one may still be running when the next is stopped. It waits for a change to the cart that is being saved at this moment, so what the page reads afterwards is final. */
 export async function stopChat(userId: string, run: string) {
   const sql = await db();
-  await sql`insert into carts (user_id, stopped) values (${userId}, ${run}) on conflict (user_id) do update set stopped = excluded.stopped`;
+  await sql`insert into carts (user_id, stops) values (${userId}, ${[run]}) on conflict (user_id) do update set stops = (excluded.stops || carts.stops)[1:20]`;
 }
 
 /** Orders of the last ten minutes, the newest first, also those that are cancelled or delivered. Usually none, so this is one quick query per chat message. */

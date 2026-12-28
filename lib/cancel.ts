@@ -1,111 +1,129 @@
 import { nameWords } from './read';
 
-/** Which placed order a message wants to cancel. A cancelled order cannot come back, so anything but a clear answer is a question. */
+/**
+ * Which placed order a message cancels. A cancelled order cannot come back, so this does not try to understand every sentence.
+ * It knows a short list of clear requests, matched as a whole. For everything else nothing is cancelled, and the user gets a button for each order.
+ */
 export type Placed = { order_id: string; status: string; can_cancel: boolean; restaurant: { name: string }; items: { name: string; quantity: number }[] };
 export type Cancel<O extends Placed = Placed> =
-  /** `none`: not about cancelling a placed order. `no`: a question, a maybe or a don't. `ask`: one of several, or not clear. `part`: one dish of an order that has more. */
+  /** `none`: not about a placed order. `no`: a clear don't. `ask`: anything that is not clear. `part`: one dish of an order that has more. */
   | { do: 'none' | 'no' | 'ask' } | { do: 'cancel'; orders: O[] } | { do: 'part'; order: O };
 
-/** How Genie asks which order to cancel. The words in bold name the order by its number, so an answer still means the same one when time has passed. */
-const CANCEL_LIST = 'Which one? These can still be cancelled:';
 export const whatIn = (o: Placed) => `${o.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')} from ${o.restaurant.name}`;
-export const askWhich = (open: Placed[]) => `${CANCEL_LIST}\n\n${open.map((o, i) => `${i + 1}. ${whatIn(o)} (**cancel order ${o.order_id}**)`).join('\n')}`;
+/** The words in bold name each order by its number, so a tap or an answer still means the same one when time has passed. */
+export const askWhich = (open: Placed[]) => `${open.length === 1 ? 'Do you want to cancel this order?' : 'Which order do you want to cancel?'}\n\n${open.map((o, i) => `${i + 1}. ${whatIn(o)} (**cancel order ${o.order_id}**)`).join('\n')}`;
+const ROW = /^\d+\. .+ \(\*\*cancel order (\S+)\*\*\)$/gm;
 
-const WORD = /\bcanc(?:el|ell|le|al)\b/;
-const QUESTION = /\b(?:how|what|why|when|if|whether|(?:can|could|may|should|shall) i|should|did|have you|has|is it|is my|was|were|too late|might|may|maybe|perhaps|shayad|thinking|think|considering|wondering|later|baad|tomorrow|almost|about to|going to|wanted|unless|until|till|before|after|or)\b/;
-const POLITE = /^(?:can|could|will|would) (?:you|u) /;
-const DONT = /\b(?:do not|dont|don't|never|not|no need to|mat|nahi|nahin|nhi|na)\b/;
-/** Words that say nothing about which order. Any other word next to a description, such as "keep", "except" or "add", makes it unclear. */
-const PLAIN = new Set(("cancel cancell cancle cancal order orders one ones the my that this it its them of from at by for please pls plz plzz kindly now asap quickly fast quick immediately right away just straight i want to would like id need you u can could will a an "
-  + "karo kar kardo krdo karna karni kr do de dena dedo hai h ko ka ki wala wali wale waala waali ab jaldi toh to ok okay k yes yeah yep ya haan ha no nope oh wait sorry hey hi hello genie twiggy yaar bhai number no num thanks thank placed as well").split(' '));
-/** In an unclear message about one single order, these still mean "not that one" or "not now". */
-const SPARES = /\b(?:except|but|keep|other|others|another|only|rather|instead|rehne|chhod|chod|leave|sirf|half|part|some|partly|besides|apart|and|aur)\b/;
-const NTH: [RegExp, number][] = [[/\b(?:first|1st|pehl[aei]|pahl[aei]|oldest)\b/g, 0], [/\b(?:second|2nd|du?s?r[aei]|doosr[aei])\b/g, 1], [/\b(?:third|3rd|teesr[aei]|tisr[aei])\b/g, 2], [/\b(?:fourth|4th|chauth[aei])\b/g, 3], [/\b(?:fifth|5th)\b/g, 4]];
-const LAST = /\b(?:last|latest|newest|(?:most )?recent|aakhri|akhri)\b/g;
-const ALL = /\b(?:both|all|everything|every|dono|donon|sab|saare|sare)\b/g;
+const ABOUT = /\bcanc(?:el|ell|le|al)\b|\b(?:i want|get) (?:\w+ ){1,8}cancell?ed\W*$/;
+const DONT = /\b(?:do not|dont|don't|never|not|won't|wont|no need to)(?: \w+){0,2} canc|\bcanc\w+(?: kar| karna| karo)? (?:mat|nahi|nahin|nhi|nai)\b|\b(?:mat|nahi|nahin|nhi|nai) canc/;
+const YES = /^(?:(?:yes|yeah|yep|haan|ha|sure|ok|okay|yes please|yes sure|ok yes|ji haan|haan ji)(?: please| pls| cancel| do it| go ahead| kar do| cancel it| cancel kar do| please cancel it)*)$/;
 
-/** `placed` holds the orders of the last minutes, the oldest first, also those that are cancelled or delivered. So "the first order" stays the same one. */
+const CANCEL = 'canc(?:el|ell|le|al)';
+const DO = '(?:kar do|karo|kardo|krdo|kr do|kar de|kar dena|kar dijiye|karna|karna hai|karwa do)';
+const POLITE = /^(?:please|pls|plz|kindly|ok|okay|yes|yeah|yep|haan|hey|hi|hello|genie|actually|also|just|sorry|oh|wait|then|now|can (?:you|u)|could (?:you|u)|i want to|i would like to|i'd like to|i need to|i have to|go ahead and) /;
+const AFTER = / (?:please|pls|plz|now|right now|asap|immediately|right away|quickly|fast|jaldi|thanks|thank you|bhai|yaar|(?:it was )?(?:a |by )mistake|(?:i )?changed my mind|wrong address|ordered by mistake)$/;
+const NTH = [['first', '1st', 'pehla', 'pehli', 'pahla'], ['second', '2nd', 'dusra', 'dusri', 'doosra', 'doosri'], ['third', '3rd', 'teesra', 'teesri'], ['fourth', '4th', 'chautha'], ['fifth', '5th']];
+const ONE = '(?: (?:order|one|wala|wali|wala order|order wala|wali order))?';
+
+/** `placed` holds the orders of the last minutes, the oldest first, also those that are cancelled or delivered. */
 export function readCancel<O extends Placed>(message: string, placed: O[], cart: { name: string }[], lastReply: string): Cancel<O> {
-  let s = ` ${message.toLowerCase().replace(/[’‘]/g, "'").replace(/\bif (?:possible|you can|u can)\b/g, ' ')} `;
-  const says = WORD.test(s);
-  const listed = says && !/\bone\b|\b(?:first|second|third|1st|2nd|3rd|last)\b/.test(s) ? [] : askedToCancel(lastReply, placed);
-  if (!placed.length || (!says && !listed.length)) return { do: 'none' };
-  // The answer to "Which one?" needs no "cancel".
-  if (!says && /^\W*(?:no|nope|nah|none|neither|nothing|nahi|nahin|koi nahi|leave|keep|never ?mind|dont|don't)\b/.test(s.trim())) return { do: s.trim().split(/\s+/).length < 6 ? 'no' : 'none' };
-  if (says && DONT.test(s)) return { do: (s.match(/\bcanc/g)?.length ?? 0) < 2 && /\b(?:do not|dont|don't|never|not|no need to)\b[^.,;!]*\bcanc|\bcanc\w+ (?:mat|na|nahi|nahin|nhi)\b/.test(s) && !SPARES.test(s) ? 'no' : 'ask' };
-  const polite = POLITE.test(s.trim());
-  if ((/\?/.test(s) && !polite) || QUESTION.test(s)) return { do: says ? 'no' : 'none' };
+  const text = message.toLowerCase().replace(/[’‘]/g, "'");
+  const list = listed(lastReply, placed);
+  const says = ABOUT.test(text);
+  if (!placed.length || (!says && !list.length)) return { do: 'none' };
 
-  // Take out everything that describes an order, and see what is left.
-  const picked: O[][] = [];
-  const take = (re: RegExp, orders: O[] | ((m: RegExpMatchArray) => O[])) => {
-    const found = [...s.matchAll(re)];
-    for (const m of found) picked.push(typeof orders === 'function' ? orders(m) : orders);
-    s = s.replace(re, ' ');
-    return found.length;
-  };
-  const ids = take(/\btwg-[0-9a-z]+\b/g, (m) => placed.filter((o) => o.order_id.toLowerCase() === m[0]));
-  if (ids) return says && !left(s).length && picked.some((p) => p.length) ? { do: 'cancel', orders: [...new Set(picked.flat())] } : { do: 'ask' };
-  const order = /\borders?\b/.test(s);
-  const list = listed.length ? listed : placed;
-  let places = 0;
-  for (const name of new Set(placed.map((o) => o.restaurant.name.toLowerCase()))) {
-    const near = placed.filter((o) => o.restaurant.name.toLowerCase() === name);
-    places += take(new RegExp(`\\b${name.replace(/ (\d+)$/, '(?: $1)?')}\\b`, 'g'), near);
+  // "cancel my order?" is a question, "can you cancel my order?" is not. Other letters and signs than these could mean anything.
+  let s = ` ${text.replace(/\?\s*$/, (q) => (/^\W*(?:please )?(?:can|could) (?:you|u) /.test(text) ? '' : q)).replace(/twg-/g, 'twg').replace(/[.,!;:()"×-]+/g, ' ')} `.replace(/\s+/g, ' ').trim();
+  const strange = /[^a-z0-9 ']/.test(s) || s.length > 120;
+  if (!says) {
+    if (/^(?:no|nope|nah|none|neither|nothing|nahi|nahin|koi nahi|leave|keep|never ?mind|don't|dont)\b/.test(s)) return { do: s.split(' ').length < 6 ? 'no' : 'none' };
+    if (strange) return { do: 'none' };
+    if (YES.test(s)) return list.length === 1 ? { do: 'cancel', orders: list } : { do: 'ask' };
   }
-  s = s.replace(/\b(order|it|that|this) (?:first|last)\b/g, '$1 §').replace(/^\s*(?:please )?first,? (?=(?:please )?cancel)/, ' § '); // "cancel my order first" is about the time
-  let nths = 0;
-  for (const [re, n] of NTH) nths += take(re, list.slice(n, n + 1));
-  nths += take(/(?:#|\b(?:order|no|number|option) )([1-9])\b|^\s*([1-9])\s*$/g, (m) => list.slice(Number(m[1] ?? m[2]) - 1, Number(m[1] ?? m[2])));
-  const last = take(LAST, list.slice(-1));
-  const all = take(ALL, []);
-  if (all) picked.length = 0;
-  // Dish names. The size counts only as a part of a name that is there.
-  const parts = (name: string) => new Set([...nameWords(name), ...name.toLowerCase().split(/[^a-z]+/).filter(Boolean)]);
-  const known = new Set(placed.flatMap((o) => o.items.flatMap((i) => [...parts(i.name)])));
-  const dish = left(s).filter((w) => known.has(w) || known.has(nameWords(w)[0]));
-  const has = (names: string[]) => dish.every((w) => names.some((n) => parts(n).has(w) || parts(n).has(nameWords(w)[0])));
-  const amount = Number(s.match(/\b(\d{1,2})\b/)?.[1]) || (dish.length && /\b(?:one|an?) (?!order|one)/.test(s) && !/\bthe\b/.test(s) ? 1 : undefined);
-  if (dish.length) { s = s.replace(/\b\d{1,2}\b|[x×]/g, ' '); picked.push(placed.filter((o) => has(o.items.map((i) => i.name)))); }
-  const rest = left(s).filter((w) => !dish.includes(w) && !(w === 'and' && (nths > 1 || dish.length > 1)));
+  for (let was = ''; was !== s;) { was = s; s = s.replace(POLITE, ''); }
+  for (let was = ''; was !== s;) { was = s; s = s.replace(AFTER, ''); }
 
-  if (!picked.length && !all) {
+  let which: string | undefined;
+  if (!says) which = s;
+  else if (!strange) {
+    const m = s.match(new RegExp(`^${CANCEL}(?: ${DO})?(?: (.+))?$`)) ?? s.match(new RegExp(`^(.+?)(?: ko)? ${CANCEL}(?: ${DO})?$`)) ?? s.match(/^(?:i want|get) (.+) cancell?ed$/);
+    if (m) which = m[1] ?? '';
+  }
+  const live = placed.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status));
+  const order = /\borders?\b/.test(text);
+  // Not clear. With a full cart and no word about an order it may well be about a dish in the cart, and there nothing is lost.
+  const unclear: Cancel<O> = { do: says && DONT.test(text) && (text.match(/canc/g)?.length ?? 0) < 2 && !/[,;]|\b(?:but|and|other)\b/.test(text) ? 'no' : cart.length && !order ? 'none' : 'ask' };
+  if (which === undefined || (says && DONT.test(text))) return unclear;
+  which = which.replace(/^(?:the|my|this|that|mera|meri|mere|ye|yeh|wo|woh) /, '');
+
+  // No description: only one order, and nothing in the cart that could be meant instead.
+  if (/^(?:|the|my|it|this|that|order|this one|that one|this order|that order)$/.test(which)) {
     if (!says) return { do: 'none' };
-    const live = placed.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status));
-    if (cart.length) return { do: 'none' }; // the cart comes first, and there it is asked
-    if (rest.length && SPARES.test(s)) return { do: 'ask' };
-    if (live.length > 1) return { do: 'ask' };
-    return { do: 'cancel', orders: live.length ? live : placed.slice(-1) };
+    if (cart.length) return { do: 'none' };
+    return live.length === 1 ? { do: 'cancel', orders: live } : { do: 'ask' };
   }
-  if (rest.length) return { do: !says || (dish.length && !order && !all && picked.length === 1) ? 'none' : 'ask' };
+  const all = which.match(/^(?:(both|dono|donon)|all|everything|every order|sab|saare|sare)(?: (?:of them|(?:the |my )?orders?|of my orders))?$/);
   if (all) {
-    if (picked.length) return { do: 'ask' };
-    if (cart.length) return { do: order || listed.length ? 'ask' : 'none' };
-    const open = list.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status));
-    return open.length || list.some((o) => o.status === 'CANCELLED') ? { do: 'cancel', orders: open.length ? open : list } : { do: 'ask' };
+    if (cart.length) return { do: order || list.length ? 'ask' : 'none' };
+    const those = list.length ? list : live;
+    return those.length && (!all[1] || those.length === 2) ? { do: 'cancel', orders: those } : { do: 'ask' };
   }
-  // "The last one" with a full cart, or a dish that is in the cart too: it could be the cart.
-  if (cart.length && !order && !places && !listed.length) return { do: dish.length && !cart.some((c) => has([c.name])) ? 'ask' : 'none' };
-  if (dish.length && cart.some((c) => has([c.name]))) return { do: 'ask' };
-  const several = nths > 1 && !last && !places && !dish.length;
-  const both = several ? [...new Set(picked.flat())] : placed.filter((o) => picked.every((p) => p.includes(o)));
-  if (several ? both.length !== nths : both.length !== 1) return { do: 'ask' };
-  const [one] = both;
+  const id = which.match(/^(?:order )?twg([0-9a-z]+)$/);
+  if (id) {
+    const one = placed.find((o) => o.order_id.toLowerCase() === `twg-${id[1]}`);
+    return one ? { do: 'cancel', orders: [one] } : { do: 'ask' };
+  }
+
+  // A place in the list. Without a list the orders are counted from the oldest, but only while nobody can count them in another way.
+  const place = which;
+  let nth = NTH.findIndex((l) => new RegExp(`^(?:${l.join('|')})${ONE}$`).test(place));
+  const number = which.match(/^(?:(?:order|number|no|order number|order no|option) )?(\d)$/);
+  if (number && (list.length || /[a-z]/.test(which))) nth = Number(number[1]) - 1;
+  if (new RegExp(`^(?:last|latest|newest|most recent|aakhri|akhri)${ONE}$`).test(which)) nth = (list.length ? list : placed).length - 1;
+  if (nth >= 0) {
+    if (cart.length && !order && !list.length) return { do: 'none' };
+    // A model may have written a list of its own, in another order.
+    const one = list.length ? list[nth] : placed.every((o) => o.can_cancel) && !/^\s*(?:\d+[.)]|[-*•]) /m.test(lastReply) ? placed[nth] : undefined;
+    return one ? { do: 'cancel', orders: [one] } : { do: 'ask' };
+  }
+
+  // A restaurant, a dish, or a dish from a restaurant.
+  let near = live;
+  for (const name of new Set(live.map((o) => o.restaurant.name))) {
+    const from = name.toLowerCase().replace(/ (\d+)$/, '(?: $1)?');
+    const at = which.match(new RegExp(`^(?:(.*?) ?(?:order |one )?from )?${from}(?: (?:ka|ki|wala|wali))?(?: order| one)?$`));
+    if (at) { near = live.filter((o) => o.restaurant.name === name); which = at[1] ?? ''; break; }
+  }
+  which = which.replace(/^(?:order|one)$/, '').replace(/ (?:from|in) (?:my|the|this) (?:order|cart)$/, '');
+  const dish = which.match(/^(?:(\d{1,2}|one|an?) (?:x )?)?(.+?)(?: (?:order|one|wala|wali|wala order|wali order))?$/);
+  const words = which ? dish![2].split(' ').map((w) => nameWords(w)[0] ?? w) : [];
+  const parts = (name: string) => [...nameWords(name), ...name.toLowerCase().split(/[^a-z]+/).filter(Boolean)];
+  const has = (name: string) => words.length > 0 && words.every((w) => parts(name).includes(w));
+  if (which) {
+    if (cart.some((c) => has(c.name))) return { do: order && live.some((o) => o.items.some((i) => has(i.name))) ? 'ask' : 'none' };
+    near = near.filter((o) => o.items.some((i) => has(i.name)));
+  } else if (near === live) return unclear;
+  if (!says && !near.length) return { do: 'none' };
+  if (near.length !== 1 || (cart.length && !order && which)) return { do: near.length || !cart.length || order ? 'ask' : 'none' };
+  const [one] = near;
+  const amount = dish?.[1] && which ? Number(dish[1]) || 1 : undefined;
+  if (!says && amount) return { do: 'none' }; // "2 pav bhaji" is a new wish, not an answer
   // One dish of a placed order cannot be taken out. As the answer to "Which one?" a dish only says which order.
-  if (dish.length && !listed.length && (one.items.length > 1 || (amount && amount < one.items[0].quantity))) return { do: 'part', order: one };
-  return { do: 'cancel', orders: both };
+  if (which && !list.length && (one.items.length > 1 || (amount && amount !== one.items[0].quantity))) return { do: 'part', order: one };
+  return { do: 'cancel', orders: [one] };
 }
 
-const left = (s: string) => s.split(/[^a-z0-9§']+/).filter((w) => w && !PLAIN.has(w));
+/** The orders in our own question, in its order. */
+const listed = <O extends Placed>(reply: string, placed: O[]) => [...reply.matchAll(ROW)].flatMap(([, id]) => placed.filter((o) => o.order_id === id));
 
-/** The orders that the last reply asked about, in the order it named them. Genie's own list has their numbers, a model names restaurants or dishes. */
-export function askedToCancel<O extends Placed>(reply: string, placed: O[]): O[] {
-  if (!reply.includes(CANCEL_LIST) && !/\bcancel\b[^.!?\n]*\?/i.test(reply)) return [];
-  const at = (o: O) => { 
-    const id = reply.indexOf(o.order_id);
-    const alone = placed.filter((x) => x.restaurant.name === o.restaurant.name).length < 2;
-    return id >= 0 ? id : reply.indexOf(alone ? o.restaurant.name : o.items[0].name.replace(/ \(.*$/, ''));
-  };
-  const named = placed.filter((o) => at(o) >= 0).sort((a, b) => at(a) - at(b));
-  return new Set(named.map(at)).size === named.length ? named : [];
+/** "Yes" to a model's own "Should I cancel the Pav Bhaji from Urban Junction 109?". Only the question itself counts, and it must be about one order. */
+export function agreedToCancel<O extends Placed>(message: string, placed: O[], lastReply: string): O | undefined {
+  const s = message.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const question = lastReply.split(/(?<=[.!?])\s+|\n+/).filter((q) => q.trim().endsWith('?')).at(-1)?.toLowerCase();
+  if (!YES.test(s) || !question || !/\b(?:should|shall|can|may) i cancel\b|\b(?:do you want|would you like|want) (?:me )?to cancel\b/.test(question)) return;
+  if (/\b(?:or|not|keep|leave|instead|except|but)\b|n't\b/.test(question)) return;
+  const live = placed.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status));
+  const named = (o: O) => [o.order_id, o.restaurant.name, ...o.items.map((i) => i.name.replace(/ \(.*$/, ''))].filter((n) => question.includes(n.toLowerCase())).length;
+  const best = Math.max(0, ...live.map(named)), those = best ? live.filter((o) => named(o) === best) : live;
+  return those.length === 1 && live.filter((o) => named(o)).length <= 1 ? those[0] : undefined;
 }

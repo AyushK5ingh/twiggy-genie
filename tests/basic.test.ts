@@ -194,7 +194,7 @@ describe('basic mode', () => {
     await c.say('masala dosa'); await c.say('yes'); await c.say('idli and medu vada');
     await c.say('cancel the idli from my order');
     expect(await c.cart()).toMatch(/^1 medu vada[^,]*$/);
-    expect(await c.say('cancel my order')).toMatch(/Which one\?/);
+    expect(await c.say('cancel my order')).toMatch(/Do you want to cancel this order\?/);
     expect(await c.order()).toBe('PLACED');
     await c.say('cancel my last order');
     expect(await c.order()).toBe('CANCELLED');
@@ -724,7 +724,7 @@ describe('what a release review found', () => {
     expect(await a.states()).toEqual(['CANCELLED', 'PLACED']);
     expect(await b.say('cancel the pav bhaji order')).toMatch(/is cancelled: 1 × Pav Bhaji/);
     expect(await b.states()).toEqual(['CANCELLED', 'PLACED']);
-    expect(await d.say('cancel my order')).toMatch(/Which one\?/);
+    expect(await d.say('cancel my order')).toMatch(/Which order do you want to cancel\?/);
     expect(await d.states()).toEqual(['PLACED', 'PLACED']);
     expect(await d.say('cancel the second order')).toMatch(/Masala Dosa/);
     expect(await d.states()).toEqual(['PLACED', 'CANCELLED']);
@@ -741,6 +741,15 @@ describe('what a release review found', () => {
     for await (const e of runGenie(c.user, [{ role: 'user', text: 'masala dosa' }, { role: 'assistant', text: card }, { role: 'user', text: 'yes' }], { mode: 'basic' })) if (e.type === 'text') out += e.delta;
     expect(out).toMatch(/is already placed with/);
   });
+  it('looks at the menu again when a message after a list says more than the name', async () => {
+    const c = await chat();
+    const list = await c.say('suggest something sweet under 200');
+    const sweet = list.match(/1\. \*\*(.+?)(?: \(.*?\))?\*\*/)![1];
+    expect(await c.say(`${sweet}, no dairy please`)).not.toMatch(/isn’t available any more/);
+    const d = await chat();
+    await d.say('show me 3 dosas'); 
+    expect(await d.say('masala dosa without onion')).toMatch(/note|can’t pass/i);
+  });
   it('changes nothing after the user has pressed Stop, and the next message works again', async () => {
     const c = await chat();
     const card = await c.say('masala dosa');
@@ -751,6 +760,9 @@ describe('what a release review found', () => {
     expect(await c.order()).toBeNull();
     for await (const _ of runGenie(c.user, [{ role: 'user', text: 'add 2 medu vada' }], { mode: 'basic', run: 'a' })) void _;
     expect(await c.cart()).toBe('1 masala dosa (combo)');
+    // A second Stop does not bring the first request back.
+    await stopChat(c.user.id, 'c'); await stopChat(c.user.id, 'd'); await yes('c'); await yes('a');
+    expect(await c.order()).toBeNull();
     await yes('b');
     expect(await c.order()).toBe('PLACED');
   });
