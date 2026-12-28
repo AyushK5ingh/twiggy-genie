@@ -11,7 +11,7 @@ Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy 
 
 ![The welcome page: a request in Hinglish becomes a checked order](docs/welcome.png)
 
-![On a phone: the order card, a friend choosing dishes from a shared link, and live tracking](docs/phone.png)
+![On a phone: dishes that are open and safe right now, the order card, and a friend choosing from a shared link](docs/phone.png)
 
 ## Versions
 
