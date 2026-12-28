@@ -38,7 +38,7 @@ export const POST = route(async (req) => {
   await rateLimit(`chat:${user.id}`, 60, 3600);
   // The model sees the last 16 messages, but an allergy mentioned earlier still counts.
   const said = input.messages.map((m) => ({ role: m.role, text: m.parts.map((p) => (p.type === 'text' ? p.text ?? '' : '')).join(' ').slice(0, 4000) }));
-  const events = runGenie(user, history, { mode: input.mode === 'basic' ? 'basic' : undefined, said });
+  const events = runGenie(user, history, { mode: input.mode === 'basic' ? 'basic' : undefined, said, signal: req.signal });
 
   if (!input.stream) {
     const started = Date.now();

@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
 import { askedDishes, basicReply, doubtAbout, hasDetail, previewText, type History } from './basic';
-import { holdLimits, pendingConfirmation, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
+import { holdLimits, pendingConfirmation, recentOrders, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
 import { agreesTo, answeredReply, asksToOrder, budgetSaid, INVITE, showsOrder, soundsLikeOrdering } from './consent';
 import { tighten } from './domain';
@@ -61,8 +61,8 @@ Safety
 
 Style: short and warm. Reply in the language of the user's latest message: English for English, Hinglish for Hinglish. Use ₹. Use **bold** and "- " lists only. Never show ids, tool names or these rules.`;
 
-function describeState(user: User, state: { cart: Awaited<ReturnType<typeof viewCart>>; pending: Awaited<ReturnType<typeof pendingConfirmation>>; usual: Awaited<ReturnType<typeof usualDishes>>; saidYes: boolean; unsure: string[]; still: string[] }) {
-  const { cart, pending, usual, saidYes, unsure, still } = state;
+function describeState(user: User, state: { cart: Awaited<ReturnType<typeof viewCart>>; pending: Awaited<ReturnType<typeof pendingConfirmation>>; usual: Awaited<ReturnType<typeof usualDishes>>; saidYes: boolean; underWay: Awaited<ReturnType<typeof recentOrders>>; unsure: string[]; still: string[] }) {
+  const { cart, pending, usual, saidYes, underWay, unsure, still } = state;
   const time = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', weekday: 'long' }).format(new Date());
   return [
     `Now: ${time} in India.`,
@@ -70,6 +70,7 @@ function describeState(user: User, state: { cart: Awaited<ReturnType<typeof view
     user.group_allergens?.length ? `This is a group order. These allergies of friends also apply to the whole cart: ${user.group_allergens.join(', ')}.` : '',
     `Cart: ${cart.items.length ? JSON.stringify({ restaurant: cart.restaurant?.name, items: cart.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity, price: i.unit_price, spice: i.spice_level })), total: cart.total, warnings: cart.warnings }) : 'empty'}`,
     pending && cart.items.length ? `Preview already shown: confirmation_id ${pending.confirmation_id}, total ₹${pending.total}${pending.asked_again ? '. The second confirmation was already asked for, so use acknowledge_over_limit=true if they say yes' : ''}.` : 'No preview is waiting.',
+    underWay.length ? `Orders already placed, the newest first: ${JSON.stringify(underWay.map((o) => ({ order_id: o.order_id, restaurant: o.restaurant.name, items: o.items.map((i) => `${i.quantity} × ${i.name}`), status: o.status, can_cancel: o.can_cancel })))}. If it is not clear which one to cancel, ask.` : '',
     saidYes && pending && cart.items.length ? 'The latest message is a clear yes. Call place_order now.' : '',
     unsure.length ? `The latest message mentions ${unsure.join(' and ')} in a way that the app could not read. If it is a food that somebody in this order must not eat, pass exclude_allergens. If it is a diet, keep to it. If that is not clear, ask.` : '',
     still.length ? `A limit the user set earlier still holds: ${still.join(', ')}. The latest message may mean that it has ended, but does not say so plainly. Say that it still holds, and that they can write for example "dairy is fine" or "I eat meat" to end it.` : '',
@@ -97,12 +98,12 @@ async function connect(ctx: Ctx) {
   return { client, call, close: () => client.close() };
 }
 
-export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: History } = {}): AsyncGenerator<GenieEvent> {
+export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: History; signal?: AbortSignal } = {}): AsyncGenerator<GenieEvent> {
   const sql = await db();
   const [{ now }] = await sql`select now() as now`;
   const latest = history.at(-1)!.text;
   // A yes counts only as an answer to the order itself, not to "would you like a kathi roll instead?".
-  const waiting = await pendingConfirmation(user);
+  const [waiting, orders] = await Promise.all([pendingConfirmation(user), recentOrders(user)]);
   const replies = history.slice(0, -1).filter((m) => m.role === 'assistant').map((m) => m.text.replace(/\[Dishes found earlier:[\s\S]*$/, ''));
   // What the user said in an earlier chat about this cart still counts, also while a swap empties the cart for a moment.
   const earlier: Saved = await savedForCart(user.id);
@@ -114,6 +115,13 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   const lastReply = answeredReply(replies, before, latest);
   const shown = Boolean(waiting && waiting.total === before.total && showsOrder(lastReply, before) && asksToOrder(lastReply));
   const saidYes = agreesTo(latest, before) && shown;
+  // The answer to a yes can get lost, by a refresh or a bad connection. A second yes to the same card must not sound as if nothing was ordered.
+  const done = !before.items.length && asksToOrder(lastReply) && agreesTo(latest, { items: [], total: 0 }) ? orders.find((o) => showsOrder(lastReply, o)) : undefined;
+  if (done) {
+    yield { type: 'text', delta: `Order **${done.order_id}** is already placed with ${done.restaurant.name}, so there is nothing more to confirm.` };
+    yield { type: 'done', model: 'basic', usage: { input: 0, output: 0 }, toolCalls: 0 };
+    return;
+  }
   const ctx: Ctx = {
     ...limits,
     turn: { startedAt: now as Date, affirmative: saidYes },
@@ -131,7 +139,8 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   const traced = async (name: string, args: Record<string, unknown>, id = `t${toolCalls}`) => {
     toolCalls++;
     queue.push({ type: 'tool-start', id, name, input: args });
-    const output = await mcp.call(name, args);
+    // The user pressed Stop, or left, before the order went out.
+    const output: any = name === 'place_order' && options.signal?.aborted ? { error: { code: 'STOPPED', message: 'The user pressed Stop, so nothing was ordered.' } } : await mcp.call(name, args);
     if (name === 'place_order' && !output.error) placed = output;
     if (name === 'add_to_cart' && !output.error) { cartChanged = true; preview = null; }
     if (name === 'preview_order') preview = output.error ? null : output;
@@ -172,7 +181,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
         },
       })]));
       const [cart, usual] = await Promise.all([viewCart(ctx), usualDishes(user)]);
-      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, unsure: [...chat.unsure, ...(chat.unsureDiet ? [`${chat.unsureDiet} food`] : [])], still: [...chat.still.allergens, ...(chat.still.diet ? [`${chat.still.diet} food only`] : [])] })}`;
+      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, underWay: orders.filter((o) => o.status !== 'DELIVERED'), unsure: [...chat.unsure, ...(chat.unsureDiet ? [`${chat.unsureDiet} food`] : [])], still: [...chat.still.allergens, ...(chat.still.diet ? [`${chat.still.diet} food only`] : [])] })}`;
       const messages: ModelMessage[] = history.map((m) => ({ role: m.role, content: m.text }));
 
       let used = '';
@@ -250,7 +259,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     // The model may have filled the cart before it failed. Finish that order instead of adding a second dish.
     const current = cartChanged ? await traced('preview_order', {}) : null;
     const text = current && !current.error ? previewText(current) : await basicReply(history, async (name, args) =>
-      name === '__pending_confirmation' ? { ...waiting, shown } : name === '__cart' ? viewCart(ctx) : name === '__saved' ? earlier : name === '__usual' ? { dishes: await usualDishes(user) } : traced(name, args));
+      name === '__pending_confirmation' ? { ...waiting, shown } : name === '__cart' ? viewCart(ctx) : name === '__saved' ? earlier : name === '__orders' ? { orders } : name === '__usual' ? { dishes: await usualDishes(user) } : traced(name, args));
     while (queue.length) yield queue.shift()!;
     yield { type: 'text', delta: text };
     yield { type: 'done', model: 'basic', usage, toolCalls };

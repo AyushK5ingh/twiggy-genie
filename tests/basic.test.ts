@@ -711,4 +711,78 @@ describe('what a release review found', () => {
     for (const t of ['wow momos please', 'i can eat sure', 'burger king size', 'deliver near the subway', 'i am at the subway', 'domino effect']) expect(withoutBrand(t).brand, t).toBeUndefined();
     for (const t of ['wow momo', 'momos from wow momos', 'burger from burger king', 'subway sandwich', 'dominos pizza', 'order on eat sure']) expect(withoutBrand(t).brand, t).toBeDefined();
   });
+  it('cancels the placed order that was meant, and asks when it is not clear', async () => {
+    const two = async () => {
+      const c = await chat({ diet: 'nonveg' });
+      await c.say('pav bhaji'); await c.say('yes');
+      await c.say('masala dosa'); await c.say('yes');
+      const { listOrders } = await import('../lib/commerce');
+      return { ...c, states: async () => (await listOrders({ user: c.user } as never)).reverse().map((o: Json) => o.status) }; // the oldest first
+    };
+    const [a, b, d, e] = await Promise.all([two(), two(), two(), two()]);
+    expect(await a.say('cancel the first order')).toMatch(/is cancelled: 1 × Pav Bhaji/);
+    expect(await a.states()).toEqual(['CANCELLED', 'PLACED']);
+    expect(await b.say('cancel the pav bhaji order')).toMatch(/is cancelled: 1 × Pav Bhaji/);
+    expect(await b.states()).toEqual(['CANCELLED', 'PLACED']);
+    expect(await d.say('cancel my order')).toMatch(/Which one\?/);
+    expect(await d.states()).toEqual(['PLACED', 'PLACED']);
+    expect(await d.say('cancel the second order')).toMatch(/Masala Dosa/);
+    expect(await d.states()).toEqual(['PLACED', 'CANCELLED']);
+    await e.say('cancel both orders');
+    expect(await e.states()).toEqual(['CANCELLED', 'CANCELLED']);
+  });
+  it('says that an order is placed when the answer to the first yes got lost', async () => {
+    const c = await chat();
+    const card = await c.say('masala dosa');
+    await c.say('yes');
+    c.startOver();
+    const { runGenie } = await import('../lib/genie');
+    let out = '';
+    for await (const e of runGenie(c.user, [{ role: 'user', text: 'masala dosa' }, { role: 'assistant', text: card }, { role: 'user', text: 'yes' }], { mode: 'basic' })) if (e.type === 'text') out += e.delta;
+    expect(out).toMatch(/is already placed with/);
+  });
+  it('orders nothing when the user has pressed Stop', async () => {
+    const c = await chat();
+    const card = await c.say('masala dosa');
+    const { runGenie } = await import('../lib/genie');
+    for await (const _ of runGenie(c.user, [{ role: 'user', text: 'masala dosa' }, { role: 'assistant', text: card }, { role: 'user', text: 'yes' }], { mode: 'basic', signal: AbortSignal.abort() })) void _;
+    expect(await c.order()).toBeNull();
+  });
+  it('takes the chai in "a snack with chai" as company, not as the order', async () => {
+    const { askedDishes } = await import('../lib/basic');
+    for (const t of ['Something to snack on with chai', 'something to go with my coffee', 'chai ke saath kuch']) expect(askedDishes(t), t).toEqual([]);
+    expect(askedDishes('chai and a dosa').flat()).toContain('chai');
+    const c = await chat();
+    await c.say('Something to snack on with chai');
+    expect(await c.cart()).not.toBe('');
+  });
+  it('brings the dish that was shown: that restaurant, that size and that price', async () => {
+    const c = await chat();
+    await c.say('dosa from sweet corner 85');
+    c.startOver();
+    expect(await c.say('Masala Dosa (Combo) from Chaat Hub 1')).toMatch(/Should I replace it with \*\*1 × Masala Dosa \(Combo\)\*\* at ₹\d+ from \*\*Chaat Hub 1\*\*\?/);
+    expect(await c.cart()).toBe('1 masala dosa (large)');
+    await c.say('yes, replace it');
+    expect(await c.cart()).toBe('1 masala dosa (combo)');
+  });
+  it.each(['suggest some dinner under 300', 'rice options under 250', 'suggest something spicy under 300'])('gives every row of "%s" at the price in the list', async (text) => {
+    const list = await (await chat()).say(text);
+    const rows = [...list.matchAll(/^\d\. \*\*(.+?)\*\* from \*\*(.+?)\*\*, ₹([\d,]*\d)/gm)];
+    expect(rows.length).toBeGreaterThan(1);
+    for (const [i, [, name, place, price]] of rows.entries()) {
+      const c = await chat();
+      expect(await c.say(text)).toBe(list);
+      expect(await c.say(['the first one', 'the second one', 'the third one'][i]), name).toContain(`from **${place}**:\n\n- 1 × ${name}, ₹${price}\n`);
+    }
+  });
+  it('keeps the price of the card when a cart is replaced', async () => {
+    const c = await chat({ diet: 'jain', budget: 200 });
+    await c.say('khichdi');
+    const { goodNow } = await import('../lib/home');
+    const cards = (await goodNow(c.user, 13)).dishes.filter((d) => d.ask.includes('under'));
+    for (const d of cards.slice(0, 3)) {
+      const reply = await c.say(d.ask);
+      if (/Should I replace it/.test(reply)) expect(await c.say('Yes, replace it'), d.ask).toContain(`₹${d.price}\n`);
+    }
+  });
 });

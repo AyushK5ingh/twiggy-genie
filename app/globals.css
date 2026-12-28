@@ -56,13 +56,15 @@ code { font: .85em ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anyw
 @media (hover: hover) { .ideas button:hover, .now button:hover { border-color: var(--leaf-2); } }
 .ideas .yes { background: #1d6343; border-color: #1d6343; color: #fff; font-weight: 650; min-width: 88px; text-align: center; }
 /* The home screen: real dishes, as a grid on a laptop and as a strip that moves sideways on a phone. */
-.now { margin-top: .6rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; } .now.none, .now.wait .hint { visibility: hidden; }
+.now { margin-top: .6rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; } .now.wait .hint { visibility: hidden; }
+.now .nothing { min-height: 6.5rem; padding: 1rem; background: var(--paper); border: 1px dashed var(--line); border-radius: var(--radius); } .now .nothing .link { display: inline; width: auto; border: 0; background: none; font-size: inherit; padding: .2rem; color: var(--leaf-2); }
 .now header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .75rem; } .now h2 { font-size: 1.05rem; }
-.now ul { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(6.5rem, auto); align-content: start; min-height: 13.7rem; gap: .7rem; }
+.now ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.4rem), 1fr)); grid-auto-rows: minmax(6.5rem, auto); align-content: start; min-height: 13.7rem; gap: .7rem; }
 .now li { display: flex; border-radius: var(--radius); } .now.wait li { background: var(--paper); border: 1px solid var(--line); opacity: .6; }
 .now button { position: relative; width: 100%; padding: 0; display: flex; text-align: left; font-size: .9rem; line-height: 1.35; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
 .now button:active { transform: scale(.98); }
 .art { flex: none; width: 5rem; display: grid; place-content: center; justify-items: center; background: #12452f; color: #fff5dc; border-radius: calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px); }
+.art.warm { background: #6b2a1c; } .art.plum { background: #4a2350; }
 .food { display: block; width: 3.7rem; } .stars { font-variant-numeric: tabular-nums; } .stars i { color: #f4b52e; font-style: normal; margin-right: .2em; }
 .about { flex: 1; min-width: 0; padding: .55rem .6rem; display: flex; flex-direction: column; }
 .about .name { display: flex; gap: .4rem; } .about .name b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .about .mark { margin-top: .18rem; }
@@ -194,5 +196,9 @@ dialog::backdrop { background: rgb(8 20 14 / .55); }
   .art { position: relative; width: 100%; height: 5.5rem; border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; } .food { width: 4.7rem; margin-right: 1rem; } .about { width: 100%; }
   .stars { position: absolute; right: .5rem; bottom: .2rem; }
   .about .mark { position: absolute; left: .5rem; top: .5rem; margin: 0; width: 18px; height: 18px; background: #fff; border-radius: 3px; }
+}
+/* Large text or a zoomed page on a phone: the bars get a second line, so nothing is cut off. */
+@media (max-width: 16rem) {
+  .top, .composer { flex-wrap: wrap; } .top .chip-button { order: 3; flex: 1 1 100%; } .composer input { order: -1; flex: 1 1 100%; } .cart-button { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .bowl .steam { opacity: 1; } }

@@ -1,13 +1,12 @@
 import { asksToOrder } from './consent';
 import { askedAbout, askedAboutDiet } from './limits';
-import { baseName } from './read';
 
 /**
  * What the last question of a reply is about, so the chat can offer buttons for exactly that question. It is worked out on the server,
  * with the same rules that later read the answer, and sent along with the reply.
  * There is no button for anything that ends an allergy or a diet ("say **dairy is fine**"): the user has to type that.
  */
-export type Ask = { about: 'order' | 'limit' | 'cart' | 'dish' } | { about: 'list'; dishes: { label: string; say: string }[] };
+export type Ask = { about: 'order' | 'limit' | 'cart' | 'dish' } | { about: 'list' | 'next'; dishes: { label: string; say: string }[] };
 
 const NTH = ['first', 'second', 'third'];
 /** A row of a list: "1. **Masala Dosa** from **Dosa Junction 7**, ₹272". Models also write "- **Masala Dosa** (Dosa Junction 7), ₹272". */
@@ -21,6 +20,21 @@ const OFFER = /\bwould you like (?:(?:that|this|it)(?: one)?(?: instead)?\?|(?!.
 
 /** `refused` is true when this turn kept a stand-in for a missing dish out of the cart, so the reply offers that dish. */
 export function asks(reply: string, refused = false): Ask | undefined {
+  return asked(reply, refused) ?? next(reply);
+}
+
+/** "Say **check out** when it is right": what a reply tells the user to type can be a button too, but only for this short list. None of these orders anything. */
+const NEXT: [RegExp, (x: string) => string][] = [
+  [/\bsay \*\*(check out)\*\*/i, () => 'Check out'],
+  [/\bsay \*\*(swap it for [^*]+)\*\*/i, (x) => `Swap for ${x}`], [/\bsay \*\*(add [^*]+)\*\* if you want it/i, (x) => `Add ${x}`],
+];
+function next(reply: string): Ask | undefined {
+  const cancel = [...reply.matchAll(/^- \*\*(cancel the \w+ order)\*\*: (.+?) from /gm)].map(([, say, what]) => ({ label: `Cancel ${what}`, say }));
+  const dishes = cancel.length ? cancel : NEXT.flatMap(([re, label]) => { const say = reply.match(re)?.[1]; return say ? [{ label: label(say.replace(/^(?:swap it for|add) /i, '')), say }] : []; });
+  return dishes.length ? { about: 'next', dishes } : undefined;
+}
+
+function asked(reply: string, refused: boolean): Ask | undefined {
   if (asksToOrder(reply)) return { about: 'order' };
   const question = reply.split(/(?<=[.!?])\s+|\n+/).findLast((s) => s.includes('?'));
   if (!question) return;
@@ -28,7 +42,7 @@ export function asks(reply: string, refused = false): Ask | undefined {
   if (WHICH.test(question)) {
     const dishes = [...reply.matchAll(ROW)].slice(0, 5).map(([, n, name, rest], i) => {
       const place = rest.match(/from \*\*(.+?)\*\*/)?.[1];
-      const label = `${baseName(name)} ${rest.match(/₹\s?[\d,]+$/)![0].replace(' ', '')}`;
+      const label = `${name} ${rest.match(/₹\s?[\d,]+$/)![0].replace(' ', '')}`;
       return { label, say: n === String(i + 1) && NTH[i] ? `The ${NTH[i]} one` : place ? `${name} from ${place}` : name };
     });
     return dishes.length > 1 ? { about: 'list', dishes } : undefined;

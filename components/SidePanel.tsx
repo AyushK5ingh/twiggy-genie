@@ -18,7 +18,7 @@ export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) 
         <>{order.shares && <p>{owed(order.shares)}</p>}<Route status={order.status} /></>
       )}
       {moving && <p className="hint">About {order.minutes_left} min to {order.deliver_to}. This demo runs faster than real time.</p>}
-      {order.can_cancel && <button className="quiet" onClick={() => api<Order>(`/api/orders/${order.order_id}/cancel`, 'POST').then(onOrder).catch((e) => setError(e.message))}>Cancel order</button>}
+      {order.can_cancel && <button className="quiet" onClick={() => api<Order>(`/api/orders/${order.order_id}/cancel`, 'POST').then(onOrder).catch((e) => { setError(e.message); api<Order>(`/api/orders/${order.order_id}`).then(onOrder).catch(() => {}); })}>Cancel order</button>}
       {error && <p className="error" role="alert">{error}</p>}
     </article>
   );
@@ -53,7 +53,14 @@ export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, or
       return false;
     }
   }));
-  const checkOut = async () => { clearTimeout(timer.current); if (await save()) onCheckout(); };
+  // A slow save must not let a second tap check out twice.
+  const [leaving, setLeaving] = useState(false);
+  const checkOut = async () => {
+    if (leaving) return;
+    setLeaving(true); clearTimeout(timer.current);
+    if (await save()) onCheckout();
+    setLeaving(false);
+  };
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (covers) back.current?.focus(); }, [covers]);
   const change = (dish_id: string, by: 1 | -1) => {
@@ -88,7 +95,7 @@ export function SidePanel({ open, covers, onClose, onCheckout, cart, setCart, or
           </ul>
           <div className="row total"><b>Total</b><b>{rupees(items.reduce((s, i) => s + i.line_total, 0))}</b></div>
           {cart.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
-          <button className="primary" onClick={checkOut}>Check out</button>
+          <button className="primary" onClick={checkOut} aria-disabled={leaving}>{leaving ? 'One moment…' : 'Check out'}</button>
           <p className="hint">Genie shows you the final order and waits for your yes.</p>
           <Friends group={group && { ...group, items }} onGroup={onGroup} />
         </>

@@ -251,9 +251,14 @@ function plain(text: string) {
 const NOT_FOOD: [RegExp, string][] = [[/\bda+l ?(?:dena|dijiye|dijiyega|dijiega|diya|dun?ga)\b|\bda{2,}l ?(?:do|na|de)\b|(?<=\b(?:mein|me|bhi|ko|isko|ise|usko|aur|cart) )da+l ?do\b/g, 'add'], [/\bpu+ri (?=order|list|cart|cheez)/g, 'whole ']];
 
 /** Reads the first `limit` letters. Allergies are read elsewhere, from the whole message. */
+/** "Something to snack on with chai" asks for a snack. The chai is already there. */
+const VAGUE = /\b(?:something|anything|snacks?|kuch|munch\w*|nashta|breakfast)\b/;
+const COMPANY = /\b(?:(?:to|that) (?:go(?:es)?|have|eat) )?(?:along )?with (?:(?:my|a|an|some|the|evening|morning|hot|cup of) )*(?:chai|tea|coffee|cofee|lassi|juice|coke|cola|pepsi|sprite|milk|beer|drinks?)\b|\b(?:chai|coffee|tea) ke (?:saath|sath)\b/g;
+
 export function read(text: string, limit = 1500, earlier?: string): Reading {
   let t = withoutLimits(withoutPlaces(text.slice(0, limit).replace(/[’‘]/g, "'")).replace(/\bw\/o\b/gi, 'without').toLowerCase(), earlier).replace(/\bbowls? of\b/g, ' ');
   for (const [re, to] of NOT_FOOD) t = t.replace(re, to);
+  if (VAGUE.test(t)) t = t.replace(COMPANY, ' ');
   t = plain(t);
 
   const eta = Number(t.match(/(\d{1,3})\s*-?\s*(?:min|mins|minutes?)\b/)?.[1]) || undefined;

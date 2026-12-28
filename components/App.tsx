@@ -37,10 +37,17 @@ export function App() {
   const cartButton = useRef<HTMLButtonElement>(null);
 
   const showPanel = () => { history.pushState({ cart: true }, ''); setPanel(true); };
-  const hidePanel = useCallback(() => { if (history.state?.cart) history.back(); else setPanel(false); }, []);
+  // Going back takes a moment. A second tap in that moment must not go back once more, out of the app.
+  const closing = useRef(false);
+  const hidePanel = useCallback(() => {
+    if (!history.state?.cart) return setPanel(false);
+    if (closing.current) return;
+    closing.current = true;
+    history.back();
+  }, []);
   const covers = useCover(panel, hidePanel);
   useEffect(() => {
-    const follow = () => setPanel(Boolean(history.state?.cart));
+    const follow = () => { closing.current = false; setPanel(Boolean(history.state?.cart)); };
     follow(); addEventListener('popstate', follow);
     return () => removeEventListener('popstate', follow);
   }, []);
@@ -51,7 +58,28 @@ export function App() {
     const [c, o] = await Promise.all([api<Cart>('/api/cart'), api<{ orders: Order[] }>('/api/orders')]);
     setCart(c);
     setOrders(o.orders);
+    return o.orders;
   }, []);
+
+  // After Stop, a refresh or a lost connection the server may still finish what it was told, such as placing the order.
+  // So look again a few times, and say it when an order turns up that this page never heard of.
+  const settling = useRef<number[]>([]);
+  const settled = useCallback(() => { settling.current.forEach(clearTimeout); settling.current = []; }, []);
+  useEffect(() => settled, [settled]);
+  const known = useRef(new Set<string>());
+  const latest = useRef<Order[]>([]);
+  latest.current = orders;
+  const settle = useCallback((heard: string) => {
+    settled();
+    for (const o of latest.current) known.current.add(o.order_id);
+    settling.current = [0, 1, 3, 7, 15, 30].map((s) => window.setTimeout(() => refresh().then((list) => {
+      for (const o of list) {
+        if (known.current.has(o.order_id) || heard.includes(o.order_id) || Date.now() - Date.parse(o.placed_at) > 120_000) continue;
+        known.current.add(o.order_id);
+        setNews((n) => [...n, `Your order from ${o.restaurant.name} is placed.${o.can_cancel ? ' You can still cancel it in the cart.' : ''}`]);
+      }
+    }).catch(() => {}), s * 1000));
+  }, [refresh, settled]);
 
   // Only a real "you are not logged in" shows the welcome page. Starting as a guest there would replace the user's account.
   const start = useCallback(() => {
@@ -79,7 +107,7 @@ export function App() {
 
   const asked = useCallback(() => setAsk(''), []);
   // Live tracking sends the order without the shares, so keep the ones already here.
-  const updateOrder = useCallback((order: Order) => setOrders((list) => [{ ...list.find((o) => o.order_id === order.order_id), ...order }, ...list.filter((o) => o.order_id !== order.order_id)]), []);
+  const updateOrder = useCallback((order: Order) => setOrders((list) => (list.some((o) => o.order_id === order.order_id) ? list.map((o) => (o.order_id === order.order_id ? { ...o, ...order } : o)) : [order, ...list])), []);
 
   const leave = () => { setEditing(false); hidePanel(); setAsk(''); setCart(null); setOrders([]); takeGroup(null); setNews([]); setUser(null); };
 
@@ -89,7 +117,7 @@ export function App() {
   if (user === null) return <Welcome onReady={setUser} />;
 
   const count = cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0;
-  const live = orders.find((o) => !['DELIVERED', 'CANCELLED'].includes(o.status));
+  const live = orders.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status));
 
   return (
     <div className="app">
@@ -100,10 +128,10 @@ export function App() {
           {user.allergens.length > 0 && ` · no ${user.allergens.map((a) => a.replace('_', ' ')).join(', ')}`} · {user.area}
         </button>
         <button ref={cartButton} className="cart-button" onClick={showPanel} aria-expanded={panel} aria-controls="side">
-          {live ? 'Order' : 'Cart'}{count > 0 && <span key={count} className="badge">{count}</span>}
+          {live.length ? 'Order' : 'Cart'}{count > 0 && <span key={count} className="badge">{count}</span>}
         </button>
       </header>
-      <Chat key={chatKey} covered={covers} ask={ask} onAsked={asked} edits={edits} user={user} onChange={refresh} live={live} onOrder={updateOrder} onNew={() => { forgetChat(user); setNews([]); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
+      <Chat key={chatKey} onEdit={() => setEditing(true)} covered={covers} ask={ask} onAsked={asked} edits={edits} user={user} onChange={() => { settled(); return refresh(); }} onLost={settle} cart={cart} live={live} onOrder={updateOrder} onNew={() => { forgetChat(user); setNews([]); settle(''); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
       <SidePanel open={panel} covers={covers} onClose={hidePanel} onCheckout={() => { if (covers) hidePanel(); setAsk('Show my order'); }} cart={cart} setCart={(c) => { setCart(c); setEdits((n) => n + 1); if (group) checkGroup(); }} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
       {editing && (
         <ProfileDialog user={user} onClose={() => setEditing(false)}

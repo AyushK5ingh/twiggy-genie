@@ -364,7 +364,9 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   if (/\?/.test(text) && r.dishes.length === 1 && /§0 (?:nahi|nahin|nhi) (?:hai|h|mil\w*)\b/.test(t)) r.dishes[0].act = 'want';
   const wanted = r.dishes.filter((d) => d.act === 'want' || d.act === 'add');
   const restaurant = placeIn(text);
-  const lineFor = (d: Named) => items.findLast((l) => fits(l, d));
+  // "Masala dosa from Chaat Hub 1" is not the dosa from Sweet Corner 85 that is in the cart.
+  const elsewhere = Boolean(restaurant && cart.restaurant && !cart.restaurant.name.toLowerCase().startsWith(restaurant.toLowerCase().trim()));
+  const lineFor = (d: Named) => (elsewhere && r.dishes.includes(d) && (d.act === 'want' || d.act === 'add') ? undefined : items.findLast((l) => fits(l, d)));
   const last = current();
   const saved = await call('__saved', {}); // limits from an earlier chat about this cart
   const chat = readChat([...mine, text], '', saved);
@@ -419,8 +421,20 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
     const over = max ? Number(order.match(/\*\*Total ₹([\d,]+)/)?.[1].replace(/,/g, '')) - max : 0;
     return [note, order, over > 0 && `That is ${rupees(over)} over your ${rupees(max!)}. Say **something cheaper** to change it.`].filter(Boolean).join('\n\n');
   };
-  const find = async (name: string, place: string) =>
-    (await call('search_restaurants', { query: `${name} ${place}`, limit: 1 })).restaurants?.[0]?.matching_dishes.find((d: any) => d.name === name) as Dish | undefined;
+  /** The price that the chat last gave for a dish: "**Idli Sambar** from **Sweet Corner 85**, ₹286", "**Idli Sambar** costs ₹286". */
+  const priceSaid = (name: string, place: string) => {
+    const [n, p] = [name, place].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const re = new RegExp(`\\*\\*(?:\\d+ × )?${n}\\*\\*(?: from \\*\\*${p}\\*\\*)?[^*₹\\n]{0,40}₹([\\d,]+)`, 'g');
+    return Number(before.filter((m) => m.role === 'assistant').flatMap((m) => [...m.text.matchAll(re)]).at(-1)?.[1].replace(/,/g, '')) || undefined;
+  };
+  /** One restaurant can sell the same dish name at several prices. The one that the chat showed is meant. */
+  const find = async (name: string, place: string, price = priceSaid(name, place)): Promise<Dish | undefined> => {
+    const [spot] = (await call('search_restaurants', { query: `${name} ${place}`, limit: 1 })).restaurants ?? [];
+    const same = (spot?.matching_dishes ?? []).filter((d: any) => d.name === name) as Dish[];
+    if (!price || !same.length || same.some((d) => d.price === price)) return same.find((d) => d.price === price) ?? same[0];
+    const list = (await call('get_menu', { restaurant_id: spot.restaurant_id })).dishes ?? [];
+    return list.find((d: any) => d.name === name && d.price === price && d.safe_for_you) ?? same[0];
+  };
   /** "for two under ₹600" limits the whole order, not each plate. */
   const perPlate = (want: Filters, said: string, plates: number): Filters => (want.max_price && plates > 1 && !EACH.test(said)
     ? { ...want, max_price: Math.floor(want.max_price / plates) } : want);
@@ -471,7 +485,7 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
     return ideas.includes(LISTED) ? `${said}\n\n${ideas}` : `${said} Would you like something else${reason(found) ? '' : ', such as a different dish or a higher budget'}?`;
   };
   const askReplace = (picks: Pick[], place: string) =>
-    `Your cart has ${listed(items)} from **${cart.restaurant.name}**, and one order can only come from one restaurant. Should I replace it with ${and(picks.map((p) => `**${p.quantity} × ${p.dish.name}**`))} from **${place}**?`;
+    `Your cart has ${listed(items)} from **${cart.restaurant.name}**, and one order can only come from one restaurant. Should I replace it with ${and(picks.map((p) => `**${p.quantity} × ${p.dish.name}**${p.dish.price ? ` at ${rupees(p.dish.price)}${p.quantity > 1 ? ' each' : ''}` : ''}`))} from **${place}**?`;
   const choose = async (name: string, place: string, quantity: number, gone = 'Which dish would you like?') => {
     const dish = await find(name, place);
     if (!dish) return `**${name}** isn’t available any more. ${gone}`;
@@ -616,6 +630,18 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   // A change right after the yes comes too late. It must not quietly start a second order.
   const placed = before.slice(-6).findLast((m) => m.role === 'assistant' && PLACED.test(m.text))?.text.match(PLACED)?.[1];
   if (placed && !last && lastReply.match(PLACED) && agreesTo(text, { items: [], total: 0 })) return `Order **${placed}** is already on its way, so there is nothing more to confirm.`;
+  // Before that: "cancel the first order", "cancel both", "cancel the pav bhaji order".
+  if (/\bcancel/.test(t) && CANCEL(t) && !/\b(?:how|can i|could i|what|if|why)\b|\?\s*$/.test(t)) {
+    const placed: any[] = ((await call('__orders', {})).orders ?? []).filter((o: any) => o.can_cancel); // the newest first
+    const which = placedOrder(placed);
+    const what = (o: any) => `${o.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')} from ${o.restaurant.name}`;
+    if (which.length) {
+      const done = [];
+      for (const o of which) { const c = await call('cancel_order', { order_id: o.order_id }); done.push(c.error ? c.error.message : `Order **${c.order_id}** is cancelled: ${what(c)}.`); }
+      return `${done.join('\n\n')}${then}`;
+    }
+    if (!last && placed.length > 1) return `You have ${placed.length} orders that can still be cancelled. Which one?\n\n${[...placed].reverse().map((o, i) => `- **cancel the ${['first', 'second', 'third', 'fourth', 'fifth'][i] ?? `${i + 1}th`} order**: ${what(o)}`).join('\n')}`;
+  }
   if (placed && !last && !asks(text) && (r.count || r.swap || r.dishes.some((d) => d.act === 'drop') || (r.dishes.length > 0 && /\b(?:make|change|wait|actually|instead|reduce|increase|only|not)\b/.test(t)))) {
     return `Order **${placed}** is already placed, so I can’t change it. Say **cancel my order** if the restaurant should stop, and then tell me what you want instead. You can also name a dish to start a second order.`;
   }
@@ -638,7 +664,7 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
     }
     if (o.error) return 'Your cart is empty, and you have no order to cancel.';
     const c = await call('cancel_order', { order_id: o.order_id });
-    return c.error ? c.error.message : `Order **${c.order_id}** is cancelled.${then}`;
+    return c.error ? c.error.message : `Order **${c.order_id}** is cancelled: ${c.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')} from ${c.restaurant.name}.${then}`;
   }
   if (CLEAR(t) && !r.dishes.length && !asking) {
     if (!last) return 'Your cart is already empty.';
@@ -652,12 +678,12 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   }
   if (/^(?:(?:no|ok|please|pls|wait|oops)[ ,]*)*(?:undo|go back|revert|put (?:it|that|them) back|pehle jaisa|wapas (?:karo|rakho|dal\w*|daal\w*))\b/.test(t) && !r.dishes.length) {
     // The order as the chat showed it before the last change.
-    const orders = before.flatMap((m) => { const place = m.role === 'assistant' && m.text.match(/order from \*\*(.+?)\*\*/)?.[1]; return place ? [{ place, rows: [...m.text.matchAll(/^- (\d+) × (.+?), ₹/gm)].map((x) => [Number(x[1]), x[2]] as const) }] : []; });
+    const orders = before.flatMap((m) => { const place = m.role === 'assistant' && m.text.match(/order from \*\*(.+?)\*\*/)?.[1]; return place ? [{ place, rows: [...m.text.matchAll(/^- (\d+) × (.+?), ₹([\d,]+)/gm)].map((x) => [Number(x[1]), x[2], Number(x[3].replace(/,/g, '')) / Number(x[1])] as const) }] : []; });
     const now = items.map((i) => `${i.quantity} ${i.name}`).join();
     const back = orders.findLast((o) => o.rows.map(([n, name]) => `${n} ${name}`).join() !== now);
     if (!back?.rows.length) return `There is nothing to take back.${then}`;
     const picks: Pick[] = [];
-    for (const [quantity, name] of back.rows) { const dish = await find(name, back.place); if (dish) picks.push({ dish, quantity }); }
+    for (const [quantity, name, price] of back.rows) { const dish = await find(name, back.place, price); if (dish) picks.push({ dish, quantity }); }
     if (picks.length < back.rows.length) return `I can’t bring that order back, because a dish isn’t available any more.${then}`;
     return (await put(picks, true)) || (await remove(items.filter((i) => !picks.some((x) => x.dish.dish_id === i.dish_id))), show());
   }
@@ -765,16 +791,29 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
     const three = options.sort(mealsFirst).filter((d) => !shown.includes(`. **${d.name}** from`) && !avoid.some((a) => fits(d, a)))
       .filter((d, i, all) => all.findIndex((x) => baseName(x.name) === baseName(d.name)) === i).slice(0, 3);
     if (!three.length) return `${reason(found)} What are you in the mood for?`.trim();
-    return `Here are ${three.length > 1 ? 'some well-rated dishes' : 'one idea'} near you:\n\n${rows(three)}\n\n${LISTED} You can also name another dish.`;
+    if (three.length === 1) return `I found one idea near you: **${three[0].name}** from **${three[0].r.name}** for ${rupees(three[0].price)}, rated ${three[0].rating}. Would you like **${three[0].name}** from **${three[0].r.name}**?`;
+    return `Here are some well-rated dishes near you:\n\n${rows(three)}\n\n${LISTED} You can also name another dish.`;
   }
 
   /** What the menu says about a dish. It never says yes or no for the user when the menu does not. */
   async function facts(d: any, place: string) {
     const kind = { veg: 'vegetarian', egg: 'made with egg', nonveg: 'non-vegetarian' }[d.veg_type as string];
-    const full = /\bjain/.test(t) && d.jain_friendly === undefined ? await find(d.name, place) : d;
+    const full = /\bjain/.test(t) && d.jain_friendly === undefined ? await find(d.name, place, d.unit_price ?? d.price) : d;
     const jain = /\bjain/.test(t) && full ? ` It is ${full.jain_friendly ? '' : 'not '}Jain-friendly.` : '';
     const silent = t.match(/\b(halal|kosher|calorie|organic|fresh|onion|garlic|sugar|oil)/)?.[1];
     return `**${d.name}** costs ${rupees(d.unit_price ?? d.price)}, is ${kind}, and has spice level ${d.spice_level} of 5.${d.rating ? ` It is rated ${d.rating}.` : ''}${jain} ${d.allergens.length ? `The menu says it contains ${d.allergens.join(', ').replaceAll('_', ' ')}.` : 'The menu lists no allergens for it.'}${silent ? ` It says nothing about ${silent === 'calorie' ? 'calories' : silent}.` : ''}`;
+  }
+
+  /** The placed orders that "cancel the first order", "cancel both" or "cancel the pav bhaji" means. None when it is not clear, or when it is about the cart. */
+  function placedOrder(placed: any[]): any[] {
+    const said = history.at(-1)!.text.toLowerCase();
+    const named = placed.filter((o) => said.includes(o.order_id.toLowerCase()) || (said.includes(o.restaurant.name.toLowerCase()) && !(last && cart.restaurant.name === o.restaurant.name)));
+    if (named.length) return named.length > 1 && !/\b(?:all|both|dono)\b/.test(said) ? [] : named;
+    if (r.dishes.length) { const by = r.dishes.some(lineFor) ? [] : placed.filter((o) => o.items.some((i: any) => r.dishes.some((d) => has(i.name, d.words)))); return by.length === 1 ? by : []; }
+    if (/\b(?:both|all)\b.*\borders\b|\bdono\b/.test(said)) return placed;
+    if (placed.length < 2 || (last && !/\border\b/.test(said))) return [];
+    const nth = said.match(/\b(?:(first|1st|pehl[aei]|older|oldest|earlier)|(second|2nd|dusr[aei])|(third|3rd|teesr[aei])|(last|latest|newest|recent))\b/);
+    return nth ? [nth[4] ? placed[0] : placed.at(nth[1] ? -1 : nth[2] ? -2 : -3)].filter(Boolean) : [];
   }
 
   /** "343? That is over my budget." Agree when it is, say by how much, and offer a way out. */
@@ -1033,7 +1072,7 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
     const fresh: Named[] = [];
     const counted: Pick[] = [];
     for (const d of wanted) {
-      const line = items.findLast((l) => fits(l, d) && going.get(l) !== 0);
+      const line = elsewhere ? undefined : items.findLast((l) => fits(l, d) && going.get(l) !== 0);
       if (!line && last && d.n && /\bmake (?:the |my )?§/.test(t)) { notes.push(`There is no ${d.name} in your cart.`); continue; }
       if (!line) { fresh.push(d); continue; }
       const adds = d.more || d.act === 'add';

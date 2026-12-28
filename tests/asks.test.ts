@@ -32,7 +32,7 @@ describe('buttons under a reply', () => {
 
   it('turns a list into one button per dish', () => {
     const list = 'Here are some dishes near you:\n\n1. **Masala Dosa (Large)** from **Dosa Junction 7**, ₹272, rated 4.8\n2. **Idli Sambar** from **Sweet Corner 85**, ₹1,409, rated 4.7\n\nWhich one would you like? You can also name another dish.';
-    expect(asks(list)).toEqual({ about: 'list', dishes: [{ label: 'Masala Dosa ₹272', say: 'The first one' }, { label: 'Idli Sambar ₹1,409', say: 'The second one' }] });
+    expect(asks(list)).toEqual({ about: 'list', dishes: [{ label: 'Masala Dosa (Large) ₹272', say: 'The first one' }, { label: 'Idli Sambar ₹1,409', say: 'The second one' }] });
     // A model may write its own kind of list. Then the names are what stays clear.
     expect(asks('- **Masala Dosa** from **Dosa Junction 7** for ₹272\n- **Idli Sambar** from **Sweet Corner 85** for ₹409\n\nWhich would you like?')).toEqual({
       about: 'list', dishes: [{ label: 'Masala Dosa ₹272', say: 'Masala Dosa from Dosa Junction 7' }, { label: 'Idli Sambar ₹409', say: 'Idli Sambar from Sweet Corner 85' }] });
@@ -46,6 +46,9 @@ describe('buttons under a reply', () => {
     expect(about('Would you like 2 × **Paneer Biryani** from **Royal Co 19**? Reply **yes**, or name another dish.')).toBe('dish');
     expect(about('There is no sushi here, but Fish Fry is close. Shall we try it?', true)).toBe('dish');
     expect(about('Would you like **Pav Bhaji** or **Dabeli**?')).toBeUndefined();
+    expect(asks('It is from **Desi Co 2**, a different restaurant, so say **swap it for chocolate brownie** if you want it instead.\n\nYour cart still has 1 × Masala Dosa for ₹343. Say **check out** when it is right.')).toEqual({
+      about: 'next', dishes: [{ label: 'Check out', say: 'check out' }, { label: 'Swap for chocolate brownie', say: 'swap it for chocolate brownie' }] });
+    expect(about('Say **clear my cart**, or **cancel my last order**.')).toBeUndefined();
     expect(about('One order can only come from one restaurant. Should I replace it with **1 × Pav Bhaji** from **Urban Co 24**?')).toBe('cart');
   });
 });

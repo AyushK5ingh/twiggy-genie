@@ -700,6 +700,13 @@ export async function listOrders(ctx: Ctx) {
   return Promise.all(rows.map((r) => trackOrder(ctx, r.id)));
 }
 
+/** Orders of the last ten minutes that were not cancelled, the newest first. Usually none, so this is one quick query per chat message. */
+export async function recentOrders(user: User) {
+  const sql = await db();
+  const rows = await sql`select id from orders where user_id=${user.id} and status <> 'CANCELLED' and placed_at > now() - interval '10 minutes' order by placed_at desc limit 6`;
+  return Promise.all(rows.map((r) => trackOrder({ user }, r.id)));
+}
+
 /** Preference memory: the dishes this person really ordered most, for "my usual". */
 export async function usualDishes(user: User) {
   const sql = await db();
