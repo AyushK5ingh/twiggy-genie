@@ -1,10 +1,12 @@
 'use client';
 
+import type { Ask } from '@/lib/asks';
 import { modelLabel } from '@/lib/model-label';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { rupees, type Group, type Order, type Profile } from './api';
+import { GoodNow } from './GoodNow';
 import { Mark, Route } from './Route';
 import { Friends } from './SidePanel';
 
@@ -73,7 +75,7 @@ function ideas(user: Profile): string[] {
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
   const under = (n: number) => `₹${Math.min(n, user.budget ?? n)}`; // an idea must not break the user's own budget
   const byTime = h >= 5 && h < 11 ? 'Dosa for breakfast, quick delivery' : h < 16 && h >= 11 ? `A light lunch under ${under(300)}` : h < 19 && h >= 16 ? 'Something to snack on with chai' : `Dinner for two under ${under(600)}`;
-  return [byTime, user.diet === 'nonveg' ? 'Chicken biryani for two' : `Something spicy under ${under(300)} in 30 minutes`, `Kuch meetha chahiye, ${under(200)} ke andar`];
+  return [byTime, user.diet === 'nonveg' ? 'Chicken biryani for two' : `Something spicy under ${under(300)} in 30 min`, `Kuch meetha chahiye, ${under(200)} ke andar`];
 }
 
 /** The server answers a refused message with JSON. Anything else is a lost connection or a crash. */
@@ -113,7 +115,6 @@ function useVoice(onText: (t: string) => void) {
 export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup, onLoggedOut, ask, onAsked, edits, covered }: { covered: boolean; onLoggedOut: () => void; ask: string; onAsked: () => void; edits: number; news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<void>; live?: Order; onOrder: (o: Order) => void; onNew: () => void }) {
   const [input, setInput] = useState('');
   const [speak, setSpeak] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const [saved] = useState(() => savedChat(user));
   const [updates, setUpdates] = useState<Update[]>(saved.updates);
   const end = useRef<HTMLDivElement>(null);
@@ -138,10 +139,9 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   const send = (text: string) => { if (text.trim() && !busy) { sendMessage({ text: text.trim() }); setInput(''); } };
   const voice = useVoice((t) => send(t));
 
-  useEffect(() => setMounted(true), []);
   useEffect(() => { if (status === 'ready' && messages.length) saveChat(user, messages, updates); }, [status, messages, updates, user]);
   useEffect(() => { if (ask && !busy) { sendMessage({ text: ask }); onAsked(); } }, [ask, busy, sendMessage, onAsked]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || !scrolled.current ? 'auto' : 'smooth' }); scrolled.current = true; }, [messages, updates, status, live?.status, group?.code]);
+  useEffect(() => { if (!messages.length && !updates.length) return; end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || !scrolled.current ? 'auto' : 'smooth' }); scrolled.current = true; }, [messages, updates, status, live?.status, group?.code]);
 
   const told = useRef(news.length);
   useEffect(() => {
@@ -170,28 +170,29 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
 
   const refused = error && refusal(error);
   const last = messages.at(-1) as Any | undefined;
-  const offered = !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.output?.error?.code === 'SUBSTITUTE_NEEDS_YES') && !last.parts.some((p: Any) => p.toolName === 'preview_order' && p.output?.confirmation_id);
-  const said = !busy && last?.role === 'assistant' ? last.parts.filter((p: Any) => p.type === 'text').map((p: Any) => p.text).join('') : '';
-  const replacing = said.includes('Should I replace it with');
-  const suggested = offered || /Would you like (?:that instead|(?:\d+ × )?\*\*[^*]+\*\* from \*\*[^*]+\*\*)\?/.test(said);
-  const awaitingYes = /is still waiting\. Reply \*\*yes\*\*|Reply \*\*yes\*\* to place this order/.test(said) || !busy && last?.role === 'assistant' && last.parts.some((p: Any) => p.type === 'dynamic-tool' && ((p.toolName === 'preview_order' && p.output?.confirmation_id) || p.output?.error?.code === 'SECOND_CONFIRMATION_REQUIRED'))
-    && !last.parts.some((p: Any) => p.toolName === 'place_order' && p.output?.order_id);
+  /** What Genie wants to know, for the buttons. It comes with the finished reply, so there are none while Genie is busy and none after an answer. */
+  const question: Ask | undefined = !busy && last?.role === 'assistant' ? last.parts.findLast((p: Any) => p.type === 'data-ask')?.data : undefined;
   // A friend or the cart panel changed something after the order was shown, so it has to be shown again before a yes can count.
   const [editsSeen, setEditsSeen] = useState(edits);
   useEffect(() => setEditsSeen(edits), [messages.length]); // eslint-disable-line
   const outdated = edits !== editsSeen || updates.some((u) => u.after === messages.length && u.text.includes(' added '));
   const model = last?.parts?.find((p: Any) => p.type === 'data-model')?.data.model as string | undefined;
+  /** A tap sends the same words that somebody could type. */
+  const tap = (text: string, label = text, main = false) => <button key={label + text} className={main ? 'yes' : undefined} onClick={() => send(text)}>{label}</button>;
+  const tracker = live && <section className="slip track" aria-label="Live order"><header><b>{live.restaurant.name}</b><span>{live.minutes_left} min left</span></header><Route status={live.status} /></section>;
   const updatesAt = (i: number) => updates.filter((u) => u.after === i).map((u, k) => <p key={`${i}-${k}`} className="update" role="status">{u.text}</p>);
 
   return (
     <main className="chat" inert={covered}>
-      <div className="log" aria-live="polite">
+      <div className="log" aria-live={messages.length ? 'polite' : 'off'}>
+        {messages.length === 0 && tracker}
         {messages.length === 0 && (
           <div className="empty">
-            <svg className="bowl" viewBox="0 0 64 64" aria-hidden="true"><path className="steam" d="M22 29c-5-6 5-8 0-15" /><path className="steam" d="M33 29c-5-6 5-8 0-15" /><path className="steam" d="M44 29c-5-6 5-8 0-15" /><path d="M9 36h46a23 17 0 0 1-46 0Z" fill="#f4b52e" /></svg>
-            <h1>{user.name !== 'Guest' ? `Hungry, ${user.name}?` : 'What are you hungry for?'}</h1>
+            <div className="hello"><svg className="bowl" viewBox="0 0 64 64" aria-hidden="true"><path className="steam" d="M22 29c-5-6 5-8 0-15" /><path className="steam" d="M33 29c-5-6 5-8 0-15" /><path className="steam" d="M44 29c-5-6 5-8 0-15" /><path d="M9 36h46a23 17 0 0 1-46 0Z" fill="#f4b52e" /></svg>
+              <h1>{user.name !== 'Guest' ? `Hungry, ${user.name}?` : 'What are you hungry for?'}</h1></div>
             <p className="hint">Ask in English or Hinglish. Nothing is ordered until you say yes.</p>
-            {mounted && <div className="ideas">{ideas(user).map((t) => <button key={t} onClick={() => send(t)}>{t}</button>)}</div>}
+            <div className="ideas">{ideas(user).map((t) => <button key={t} onClick={() => send(t)}>{t}</button>)}</div>
+            <GoodNow user={user} friends={group?.friends.length ?? 0} onAsk={send} />
           </div>
         )}
         {messages.map((m, i) => (
@@ -210,15 +211,21 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
         {status === 'submitted' && <p className="thinking"><i /><i /><i />Genie is thinking</p>}
         {refused && <p className="error" role="alert">{refused.code === 'UNAUTHENTICATED' ? 'You’ve been logged out.' : refused.message}{' '}
           {refused.code === 'UNAUTHENTICATED' ? <button className="link" onClick={onLoggedOut}>Log in</button> : refused.code !== 'RATE_LIMITED' && <button className="link" onClick={() => regenerate()}>Try again</button>}</p>}
-        {awaitingYes && <div className="ideas">{outdated ? <button className="yes" onClick={() => send('Show my order')}>See the updated order</button> : <button className="yes" onClick={() => send('Yes')}>Yes</button>}<button onClick={() => send('No, show me something else')}>Something else</button></div>}
-        {replacing && <div className="ideas"><button className="yes" onClick={() => send('Yes, replace it')}>Yes, replace it</button><button onClick={() => send('No, keep my cart')}>Keep my cart</button></div>}
-        {suggested && <div className="ideas"><button className="yes" onClick={() => send('Yes, that one')}>Yes, that one</button><button onClick={() => send('No, show me something else')}>Something else</button></div>}
-        {awaitingYes && <Friends group={group} onGroup={onGroup} />}
-        {live && <section className="slip track" aria-label="Live order"><header><b>{live.restaurant.name}</b><span>{live.minutes_left} min left</span></header><Route status={live.status} /></section>}
+        {question && <div className="ideas answers" role="group" aria-label="Quick answers">
+          {question.about === 'order' && <>
+            {outdated ? tap('Show my order', 'See the updated order', true) : <>{tap('Yes', 'Yes', true)}{tap('Something cheaper', 'Cheaper')}</>}
+            {tap('No, show me something else', 'Something else')}<Friends group={group} onGroup={onGroup} />
+          </>}
+          {question.about === 'limit' && <>{tap('Yes', 'Yes', true)}{tap('No')}</>}
+          {question.about === 'list' && question.dishes.map((d) => tap(d.say, d.label))}
+          {question.about === 'cart' && <>{tap('Yes, replace it', 'Yes, replace it', true)}{tap('No, keep my cart', 'Keep my cart')}</>}
+          {question.about === 'dish' && <>{tap('Yes, that one', 'Yes, that one', true)}{tap('No, show me something else', 'Something else')}</>}
+        </div>}
+        {messages.length > 0 && tracker}
         <div ref={end} />
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-        {mounted && voice.supported && <button type="button" className={voice.listening ? 'round on' : 'round'} onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop listening' : 'Speak your order'}>
+        {voice.supported && <button type="button" className={voice.listening ? 'round on' : 'round'} onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop listening' : 'Speak your order'}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
         <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={voice.listening ? 'Listening…' : 'Dosa under ₹300'} aria-label="Message Genie" maxLength={1000} enterKeyHint="send" />
         {busy ? <button type="button" className="send" onClick={() => stop()}>Stop</button> : <button className="send" disabled={!input.trim()}>Send</button>}
