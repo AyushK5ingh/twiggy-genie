@@ -127,9 +127,9 @@ describe('a town with few open restaurants', () => {
     expect((await goodNow(await here({ diet: 'jain' }), 8)).dishes).toEqual([]);
   });
 
-  it('asks with the budget when a dearer size would come first', async () => {
+  it('asks with the price, because a dearer size of the same dish may be rated better', async () => {
     const [dosa] = (await goodNow(await here({ diet: 'veg', budget: 100 }), 8)).dishes;
-    expect(dosa).toMatchObject({ dish_id: 'DT1', price: 90, ask: 'Masala Dosa (Regular) from Dosa Point 901 under ₹100' });
+    expect(dosa).toMatchObject({ dish_id: 'DT1', price: 90, ask: 'Masala Dosa (Regular) from Dosa Point 901 at ₹90' });
   });
 
   it('offers the usual again, but not when it stopped being safe', async () => {

@@ -26,7 +26,15 @@ export type Ctx = {
   /** Holds only for dishes that are still being chosen: "something veg", "my friend is Jain". It never makes a dish in the cart unsafe. */
   picks?: Partial<Constraints>;
   turn?: { startedAt: Date; affirmative: boolean };
+  /** The chat request this is part of. After Stop it changes nothing more. */
+  run?: string;
 };
+
+/** Every change by Genie takes this lock first. Stop writes to the same row, so a change is either saved before Stop has answered, or never. */
+async function lockCart(tx: Tx, ctx: Ctx) {
+  const [row] = await tx<{ stopped: string | null }[]>`select stopped from carts where user_id=${ctx.user.id} for update`;
+  if (ctx.run && row?.stopped === ctx.run) throw new AppError('STOPPED', 'The user pressed Stop, so nothing was changed.', 409);
+}
 
 type Tx = Awaited<ReturnType<typeof db>>;
 type Limits = Constraints & { asked: Constraints; budget: number | null };
@@ -432,7 +440,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string
   return sql.begin(async (raw) => {
     const tx = raw as unknown as Tx;
     await tx`insert into carts (user_id) values (${userId}) on conflict do nothing`;
-    await tx`select 1 from carts where user_id=${userId} for update`;
+    await lockCart(tx, ctx);
     if (friend) await assertGroupOpen(tx, friend.code);
     const [dish] = await tx<Dish[]>`select * from dishes where id=${input.dish_id.trim().toUpperCase()}`;
     if (!dish) throw new AppError('DISH_NOT_FOUND', `No dish has the id ${input.dish_id}.`, 404);
@@ -575,7 +583,7 @@ export async function placeOrder(ctx: Ctx, input: { confirmation_id: string; ack
   const result = await sql.begin(async (raw): Promise<{ order: string } | { error: AppError }> => {
     const tx = raw as unknown as Tx;
     const fail = (code: string, message: string, details = {}) => ({ error: new AppError(code, message, 409, details) });
-    await tx`select 1 from carts where user_id=${user.id} for update`;
+    await lockCart(tx, ctx);
     const [conf] = await tx`
       select *, expires_at <= now() as expired, (select o.id from orders o where o.confirmation_id = c.id) as order_id
       from confirmations c where id=${input.confirmation_id} and user_id=${user.id} for update`;
@@ -685,6 +693,7 @@ export async function cancelOrder(ctx: Ctx, orderId: string) {
   const sql = await db();
   return sql.begin(async (raw) => {
     const tx = raw as unknown as Tx;
+    await lockCart(tx, ctx);
     const o = await advance(tx, ctx.user.id, orderId.trim());
     if (o.status === 'CANCELLED') return orderView(tx, o);
     if (!canCancel(o.status)) throw new AppError('TOO_LATE_TO_CANCEL', `The order is ${o.status.toLowerCase().replaceAll('_', ' ')}, so it can no longer be cancelled.`, 409);
@@ -700,10 +709,16 @@ export async function listOrders(ctx: Ctx) {
   return Promise.all(rows.map((r) => trackOrder(ctx, r.id)));
 }
 
-/** Orders of the last ten minutes that were not cancelled, the newest first. Usually none, so this is one quick query per chat message. */
+/** Remembers which chat message was stopped. It waits for a change to the cart that is being saved at this moment, so what the page reads afterwards is final. */
+export async function stopChat(userId: string, run: string) {
+  const sql = await db();
+  await sql`insert into carts (user_id, stopped) values (${userId}, ${run}) on conflict (user_id) do update set stopped = excluded.stopped`;
+}
+
+/** Orders of the last ten minutes, the newest first, also those that are cancelled or delivered. Usually none, so this is one quick query per chat message. */
 export async function recentOrders(user: User) {
   const sql = await db();
-  const rows = await sql`select id from orders where user_id=${user.id} and status <> 'CANCELLED' and placed_at > now() - interval '10 minutes' order by placed_at desc limit 6`;
+  const rows = await sql`select id from orders where user_id=${user.id} and placed_at > now() - interval '10 minutes' order by placed_at desc limit 20`;
   return Promise.all(rows.map((r) => trackOrder({ user }, r.id)));
 }
 

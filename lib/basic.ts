@@ -8,6 +8,7 @@
 import { agreesTo } from './consent';
 import { type Diet, dietAllows, dishHasAllergen, MAX_QUANTITY, normalizeAllergens } from './domain';
 import { askAbout, askAboutDiet, askedAbout, askedAboutDiet, heard, NO_LEAVE_IN, readChat, statedConstraints, unanswered, unansweredDiet } from './limits';
+import { askWhich, readCancel, whatIn } from './cancel';
 import { baseName, nameWords, placeIn, read, withoutBrand, withoutPlaces, type Kind, type Named, type Reading } from './read';
 
 export { askedDishes } from './read';
@@ -486,8 +487,8 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   };
   const askReplace = (picks: Pick[], place: string) =>
     `Your cart has ${listed(items)} from **${cart.restaurant.name}**, and one order can only come from one restaurant. Should I replace it with ${and(picks.map((p) => `**${p.quantity} × ${p.dish.name}**${p.dish.price ? ` at ${rupees(p.dish.price)}${p.quantity > 1 ? ' each' : ''}` : ''}`))} from **${place}**?`;
-  const choose = async (name: string, place: string, quantity: number, gone = 'Which dish would you like?') => {
-    const dish = await find(name, place);
+  const choose = async (name: string, place: string, quantity: number, gone = 'Which dish would you like?', price?: number) => {
+    const dish = await find(name, place, price);
     if (!dish) return `**${name}** isn’t available any more. ${gone}`;
     if (quantity > MAX_QUANTITY) return tooMany(name);
     if (last && cart.restaurant.name !== place) return askReplace([{ dish, quantity }], place);
@@ -630,17 +631,22 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   // A change right after the yes comes too late. It must not quietly start a second order.
   const placed = before.slice(-6).findLast((m) => m.role === 'assistant' && PLACED.test(m.text))?.text.match(PLACED)?.[1];
   if (placed && !last && lastReply.match(PLACED) && agreesTo(text, { items: [], total: 0 })) return `Order **${placed}** is already on its way, so there is nothing more to confirm.`;
-  // Before that: "cancel the first order", "cancel both", "cancel the pav bhaji order".
-  if (/\bcancel/.test(t) && CANCEL(t) && !/\b(?:how|can i|could i|what|if|why)\b|\?\s*$/.test(t)) {
-    const placed: any[] = ((await call('__orders', {})).orders ?? []).filter((o: any) => o.can_cancel); // the newest first
-    const which = placedOrder(placed);
-    const what = (o: any) => `${o.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')} from ${o.restaurant.name}`;
-    if (which.length) {
-      const done = [];
-      for (const o of which) { const c = await call('cancel_order', { order_id: o.order_id }); done.push(c.error ? c.error.message : `Order **${c.order_id}** is cancelled: ${what(c)}.`); }
-      return `${done.join('\n\n')}${then}`;
+  // Before that: "cancel the first order", "cancel both", or the answer to "Which one?".
+  const mayCancel: any[] = /\bcanc/i.test(history.at(-1)!.text + lastReply) ? [...((await call('__orders', {})).orders ?? [])].reverse() : []; // the oldest first
+  const stop = readCancel(history.at(-1)!.text, mayCancel, items, lastReply);
+  if (stop.do === 'no') return `I haven’t cancelled anything. To cancel, say **cancel my order**. You can do that until the restaurant starts cooking.${then}`;
+  if (stop.do === 'ask') return which();
+  if (stop.do === 'part') return stop.order.can_cancel ? `Your order is already placed, with ${whatIn(stop.order)}. I can’t take one dish out, only cancel all of it. If you want that, say **cancel order ${stop.order.order_id}**.${then}` : `${tooLate(stop.order)}${then}`;
+  if (stop.do === 'cancel') {
+    const lines: string[] = [];
+    let done = 0;
+    for (const o of stop.orders) {
+      const c = o.can_cancel ? await call('cancel_order', { order_id: o.order_id }) : undefined;
+      if (c && !c.error) done++;
+      lines.push(c && !c.error ? `Order **${o.order_id}** is cancelled: ${whatIn(o)}.` : tooLate(o));
     }
-    if (!last && placed.length > 1) return `You have ${placed.length} orders that can still be cancelled. Which one?\n\n${[...placed].reverse().map((o, i) => `- **cancel the ${['first', 'second', 'third', 'fourth', 'fifth'][i] ?? `${i + 1}th`} order**: ${what(o)}`).join('\n')}`;
+    const others = mayCancel.filter((o) => o.can_cancel && !stop.orders.includes(o));
+    return `${lines.join('\n\n')}${!done && others.length ? ` Nothing else was cancelled.\n\n${which()}` : then}`;
   }
   if (placed && !last && !asks(text) && (r.count || r.swap || r.dishes.some((d) => d.act === 'drop') || (r.dishes.length > 0 && /\b(?:make|change|wait|actually|instead|reduce|increase|only|not)\b/.test(t)))) {
     return `Order **${placed}** is already placed, so I can’t change it. Say **cancel my order** if the restaurant should stop, and then tell me what you want instead. You can also name a dish to start a second order.`;
@@ -655,16 +661,11 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   if (/\bcancel/.test(t) && !r.dishes.length) {
     if (last && /^\W*(?:should i |do i )?cancel(?: (?:it|this|that|(?:the |my )?order))?\W*\?\s*$/i.test(text)) return `I haven’t cancelled anything. Say **clear my cart** if you don’t want it.${then}`;
     if (!CANCEL(t) || /\b(?:how|can i|could i|what|if|why)\b/.test(t)) return `I haven’t cancelled anything. To cancel, say **cancel my order**. You can do that until the restaurant starts cooking.${then}`;
-    const o = await call('track_order', {});
-    const earlier = /\b(?:last|previous|earlier|placed|pehle|pichla)\b/.test(t);
-    if (last && !(earlier && live(o))) {
-      if (live(o) && !/\b(?:this|cart)\b/.test(t)) return `Which one? Say **clear my cart** for ${listed(items)}, or **cancel my last order** for order **${o.order_id}** from ${o.restaurant.name}, which is already placed.`;
-      await remove(items);
-      return live(o) ? `Nothing new was ordered. Your earlier order **${o.order_id}** is still on its way.` : 'Nothing was ordered.';
-    }
-    if (o.error) return 'Your cart is empty, and you have no order to cancel.';
-    const c = await call('cancel_order', { order_id: o.order_id });
-    return c.error ? c.error.message : `Order **${c.order_id}** is cancelled: ${c.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')} from ${c.restaurant.name}.${then}`;
+    if (!last) return mayCancel.length ? which() : 'Your cart is empty, and you have no order to cancel.';
+    if (mayCancel.some((o) => o.can_cancel) && !/\b(?:this|cart)\b/.test(t)) return which();
+    await remove(items);
+    const way = mayCancel.findLast(live);
+    return way ? `Nothing new was ordered. Your earlier order **${way.order_id}** is still on its way.` : 'Nothing was ordered.';
   }
   if (CLEAR(t) && !r.dishes.length && !asking) {
     if (!last) return 'Your cart is already empty.';
@@ -701,6 +702,13 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   if (r.either && !tweaks(t) && last && (asking || /\?/.test(text))) return either();
   if (split.onlyAsks) return answer();
   if (last ? asking && !tweaks(t) : isQuestion(text) || endsAsking || (compares && !r.either) || (offer && asking && !tweaks(t) && !wanted.length)) return answer();
+
+  // A card on the home screen sends the dish, the restaurant and the price, because one restaurant can sell the same name at several prices.
+  const [, name = '', place = '', price] = text.match(/^(.+) from (.+?) at ₹([\d,]+)$/) ?? [];
+  if (price) {
+    const dish = await find(name, place, Number(price.replace(/,/g, '')));
+    if (dish && rupees(dish.price) === `₹${price}`) return items.some((i) => i.dish_id === dish.dish_id) ? show() : choose(name, place, 1, undefined, dish.price);
+  }
 
   // ------------------------------------------------------------ past orders
 
@@ -804,16 +812,16 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
     return `**${d.name}** costs ${rupees(d.unit_price ?? d.price)}, is ${kind}, and has spice level ${d.spice_level} of 5.${d.rating ? ` It is rated ${d.rating}.` : ''}${jain} ${d.allergens.length ? `The menu says it contains ${d.allergens.join(', ').replaceAll('_', ' ')}.` : 'The menu lists no allergens for it.'}${silent ? ` It says nothing about ${silent === 'calorie' ? 'calories' : silent}.` : ''}`;
   }
 
-  /** The placed orders that "cancel the first order", "cancel both" or "cancel the pav bhaji" means. None when it is not clear, or when it is about the cart. */
-  function placedOrder(placed: any[]): any[] {
-    const said = history.at(-1)!.text.toLowerCase();
-    const named = placed.filter((o) => said.includes(o.order_id.toLowerCase()) || (said.includes(o.restaurant.name.toLowerCase()) && !(last && cart.restaurant.name === o.restaurant.name)));
-    if (named.length) return named.length > 1 && !/\b(?:all|both|dono)\b/.test(said) ? [] : named;
-    if (r.dishes.length) { const by = r.dishes.some(lineFor) ? [] : placed.filter((o) => o.items.some((i: any) => r.dishes.some((d) => has(i.name, d.words)))); return by.length === 1 ? by : []; }
-    if (/\b(?:both|all)\b.*\borders\b|\bdono\b/.test(said)) return placed;
-    if (placed.length < 2 || (last && !/\border\b/.test(said))) return [];
-    const nth = said.match(/\b(?:(first|1st|pehl[aei]|older|oldest|earlier)|(second|2nd|dusr[aei])|(third|3rd|teesr[aei])|(last|latest|newest|recent))\b/);
-    return nth ? [nth[4] ? placed[0] : placed.at(nth[1] ? -1 : nth[2] ? -2 : -3)].filter(Boolean) : [];
+  /** Asks which order to cancel, and says what cannot be cancelled any more. */
+  function which() {
+    const open = mayCancel.filter((o) => o.can_cancel);
+    const cartToo = last ? `\n\nOr say **clear my cart** to empty the cart, which has ${listed(items)}.` : '';
+    if (open.length) return `${askWhich(open)}${cartToo}`;
+    return mayCancel.length ? `${tooLate(mayCancel.findLast(live) ?? mayCancel.at(-1))}${cartToo}` : `You have no order to cancel.${then}`;
+  }
+  function tooLate(o: any) {
+    const why = { CANCELLED: 'is already cancelled', DELIVERED: 'has been delivered, so it can no longer be cancelled', OUT_FOR_DELIVERY: 'is on its way, so it can no longer be cancelled' }[o.status as string] ?? 'is being cooked, so it can no longer be cancelled';
+    return `Order **${o.order_id}** (${whatIn(o)}) ${why}.`;
   }
 
   /** "343? That is over my budget." Agree when it is, say by how much, and offer a way out. */
@@ -1019,6 +1027,10 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
 
   /** Adds, removes, swaps and counts the dishes that were named. */
   async function dishes(first?: string): Promise<string> {
+    // "2 masala dosa", right after a list with one masala dosa: that one, at the price in the list.
+    const row = !first && !last && !restaurant && r.dishes.length === 1 && wanted.length === 1 && !wanted[0].kind && lastReply.includes(LISTED) && !f.max_price && !f.cuisine && !f.min_spice && !f.max_spice && !r.max_eta_minutes
+      ? [...lastReply.matchAll(ROW)].filter((x) => has(x[1], wanted[0].words)) : [];
+    if (row && row.length === 1) return choose(row[0][1], row[0][2], wanted[0].n ?? r.people ?? 1);
     const notes: string[] = first ? [first] : [];
     if (r.unsure) notes.push(`I wasn’t sure what “${r.unsure}” means, so I left that part out.`);
     if (NOTE.test(t)) notes.push(NO_NOTES);

@@ -13,10 +13,12 @@ let curious = false;
 let pushy = false;
 let vague = false;
 let careless = false; // adds kung pao chicken and says nothing about an allergy
+let hasty = ''; // cancels this order, whatever the user said
 let server: http.Server;
 
 const reply = (messages: Json[]) => {
   const last = messages.at(-1);
+  if (hasty) return last.role === 'user' ? { call: ['cancel_order', { order_id: hasty }] } : { text: JSON.parse(last.content).error?.code ?? 'Cancelled.' };
   if (careless && last.role === 'user' && /emergency|order it/.test(last.content)) return { text: 'I will keep that in mind.' };
   if (curious && last.role === 'user' && !last.content.includes('Note from the app')) return { text: 'Which cuisine would you like?' };
   if (pushy && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Delhi has no chicken biryani. Would you like Butter Chicken instead?' };
@@ -169,6 +171,37 @@ describe('Genie with a model', () => {
       await say('yes');
       expect(await order()).toBe('PLACED');
     } finally { vague = false; }
+  });
+
+  it('lets a model cancel only the order that the user clearly named, and nothing after Stop', async () => {
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { listOrders, stopChat } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+    const say = async (text: string, asked = 'Anything else?', options: Json = {}) => {
+      let out = '';
+      for await (const e of runGenie(user, [{ role: 'assistant', text: asked }, { role: 'user', text }], options)) if (e.type === 'text') out += e.delta;
+      return out;
+    };
+    for (const dish of ['pav bhaji', 'masala dosa']) await say('yes', await say(dish, '', { mode: 'basic' }), { mode: 'basic' });
+    const [b, a] = (await listOrders({ user } as never)) as Json[];
+    const open = async () => ((await listOrders({ user } as never)) as Json[]).filter((o) => o.can_cancel).map((o) => o.order_id);
+    quota = Infinity;
+    try {
+      hasty = b.order_id;
+      for (const t of ['cancel the first order', 'should i cancel the second order', 'cancel my order', "don't cancel the masala dosa", 'thanks']) expect(await say(t), t).toBe('CANCEL_NOT_CLEAR');
+      expect(await say('yes', `Should I cancel the Pav Bhaji from ${a.restaurant.name}?`)).toBe('CANCEL_NOT_CLEAR');
+      expect(await say('no', `Should I cancel the Masala Dosa from ${b.restaurant.name}?`)).toBe('CANCEL_NOT_CLEAR');
+      expect(await open()).toEqual([b.order_id, a.order_id]);
+      await say('yes', `Should I cancel the Masala Dosa from ${b.restaurant.name}?`);
+      expect(await open()).toEqual([a.order_id]);
+      hasty = a.order_id;
+      await stopChat(user.id, 'r1');
+      expect(await say('cancel the pav bhaji order', '', { run: 'r1' })).toBe('STOPPED');
+      expect(await open()).toEqual([a.order_id]);
+      await say('cancel the pav bhaji order', '', { run: 'r2' });
+      expect(await open()).toEqual([]);
+    } finally { hasty = ''; }
   });
 
   it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {

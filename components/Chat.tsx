@@ -5,7 +5,7 @@ import { modelLabel } from '@/lib/model-label';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { rupees, type Cart, type Group, type Order, type Profile } from './api';
+import { api, rupees, type Cart, type Group, type Order, type Profile } from './api';
 import { GoodNow } from './GoodNow';
 import { Mark, Route } from './Route';
 import { Friends } from './SidePanel';
@@ -97,22 +97,33 @@ function ideas(user: Profile): string[] {
 
 /** The server answers a refused message with JSON. Anything else is a lost connection or a crash. */
 function refusal(error: Error): { code: string; message: string } {
-  try { return JSON.parse(error.message).error; } catch { return { code: '', message: 'That didn’t go through.' }; }
+  try { return JSON.parse(error.message).error; } catch { return { code: '', message: 'The answer got lost.' }; }
 }
 
 /** What an order or a cart holds, to see whether two are the same. */
 const inCart = (c: { items: { dish_id: string; quantity: number }[]; total: number } | null) => (c ? `${c.items.map((i) => `${i.dish_id}x${i.quantity}`).sort().join()}=${c.total}` : '');
 
+/** What a request did although its answer never came. */
+function changeSince(state: string, cart: Cart, orders: Order[]) {
+  if (!state || stateOf(cart, orders) === state) return '';
+  const before = state.split(' #')[1]?.split(',') ?? [];
+  if (orders.some((o) => !before.some((b) => b.startsWith(o.order_id)))) return 'But your order is placed.';
+  if (orders.some((o) => o.status === 'CANCELLED' && before.includes(o.order_id))) return 'But the order is cancelled.';
+  return 'But your cart did change.';
+}
+const stateOf = (cart: Cart | null, orders: Order[]) => `${inCart(cart)} #${orders.map((o) => o.order_id + (o.status === 'CANCELLED' ? 'x' : '')).sort().join()}`;
+type Sent = { run: string; state: string };
+
 type Update = { after: number; text: string };
 /** The chat survives a refresh, in this tab only. All of the user's words are kept, because the server reads allergies from them. */
 const chatKey = (user: Profile) => `genie-chat-1:${user.id}`;
 export const forgetChat = (user: Profile) => { try { sessionStorage.removeItem(chatKey(user)); } catch { /* storage is off */ } };
-function savedChat(user: Profile): { messages: UIMessage[]; updates: Update[] } {
+function savedChat(user: Profile): { messages: UIMessage[]; updates: Update[]; sent?: Sent } {
   try { return JSON.parse(sessionStorage.getItem(chatKey(user))!) ?? { messages: [], updates: [] }; } catch { return { messages: [], updates: [] }; }
 }
-function saveChat(user: Profile, messages: UIMessage[], updates: Update[]) {
+function saveChat(user: Profile, messages: UIMessage[], updates: Update[], sent: Sent) {
   const words = () => messages.map((m) => ({ ...m, parts: m.parts.filter((p) => p.type === 'text') }));
-  for (const kept of [() => messages, words]) try { return sessionStorage.setItem(chatKey(user), JSON.stringify({ messages: kept(), updates })); } catch { /* full: keep only the words */ }
+  for (const kept of [() => messages, words]) try { return sessionStorage.setItem(chatKey(user), JSON.stringify({ messages: kept(), updates, sent })); } catch { /* full: keep only the words */ }
 }
 
 /** Voice through the browser's own speech tools, so it costs nothing. */
@@ -132,7 +143,7 @@ function useVoice(onText: (t: string) => void) {
   return { supported: Boolean(Speech), listening, toggle };
 }
 
-export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup, onLoggedOut, ask, onAsked, edits, covered, cart, onLost, onEdit }: { covered: boolean; onEdit: () => void; cart: Cart | null; onLost: (heard: string) => void; onLoggedOut: () => void; ask: string; onAsked: () => void; edits: number; news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<unknown>; live: Order[]; onOrder: (o: Order) => void; onNew: () => void }) {
+export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGroup, onLoggedOut, ask, onAsked, edits, covered, cart, orders, onLost, onEdit, onPanel }: { covered: boolean; onEdit: () => void; onPanel: () => void; orders: Order[]; cart: Cart | null; onLost: (heard: string) => void; onLoggedOut: () => void; ask: string; onAsked: () => void; edits: number; news: string[]; group: Group | null; onGroup: (open: boolean) => Promise<void>; user: Profile; onChange: () => Promise<{ cart: Cart; orders: Order[] }>; live: Order[]; onOrder: (o: Order) => void; onNew: () => void }) {
   const [input, setInput] = useState('');
   const [speak, setSpeak] = useState(false);
   const [saved] = useState(() => savedChat(user));
@@ -143,14 +154,19 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   const lost = useRef(() => {});
   /** The last reply for which the cart was fetched afterwards, so the two can be compared. */
   const [compared, setCompared] = useState(saved.messages.at(-1)?.id);
-  const cartWhenSent = useRef('');
-  const transport = useMemo(() => new DefaultChatTransport({ api: '/api/chat' }), []);
+  /** The request under way: its name for the Stop button, and what the cart and the orders were before it. */
+  const sent = useRef<Sent>(saved.sent ?? { run: '', state: '' });
+  const [stopped, setStopped] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [trouble, setTrouble] = useState('');
+  const begin = () => { sent.current = { run: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, state: stateOf(cart, orders) }; setStopped(false); setTrouble(''); };
+  const transport = useMemo(() => new DefaultChatTransport({ api: '/api/chat', body: () => ({ run: sent.current.run }) }), []);
   const { messages, sendMessage, status, error, stop, regenerate } = useChat({
     messages: saved.messages,
     transport,
     onFinish: ({ message, isAbort, isDisconnect, isError }) => {
       if (isAbort || isDisconnect || isError) return lost.current();
-      onChange().catch(() => {}).finally(() => setCompared(message.id));
+      onChange().then(() => setCompared(message.id)).catch(() => lost.current());
       if (speak && 'speechSynthesis' in window) {
         const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ').replace(/[*_#]/g, '').replace(/₹(\d)/g, 'rupees $1');
         const say = new SpeechSynthesisUtterance(text);
@@ -160,17 +176,17 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
     },
   });
   count.current = messages.length;
-  const words = (list: UIMessage[]) => list.flatMap((m) => m.parts.map((p) => (p.type === 'text' ? p.text : ''))).join(' ');
+  const words = (list: UIMessage[]) => list.flatMap((m) => m.parts.map((p) => (p.type === 'text' ? p.text : (p as Any).output?.order_id ?? ''))).join(' ');
   lost.current = () => onLost(words(messages));
   // Genie was still answering when the page went away.
-  useEffect(() => { if (saved.messages.length) onLost(words(saved.messages)); }, []); // eslint-disable-line
+  useEffect(() => { if (saved.messages.at(-1)?.role === 'user') onLost(words(saved.messages)); }, []); // eslint-disable-line
   const busy = status === 'submitted' || status === 'streaming';
-  const send = (text: string) => { if (text.trim() && !busy) { cartWhenSent.current = inCart(cart); sendMessage({ text: text.trim() }); setInput(''); } };
+  const send = (text: string) => { if (text.trim() && !busy) { begin(); sendMessage({ text: text.trim() }); setInput(''); } };
   const voice = useVoice((t) => send(t));
 
   // Saved when a message is sent too, or a refresh right after a yes would bring the Yes button back.
-  useEffect(() => { if ((status === 'ready' || status === 'submitted') && messages.length) saveChat(user, messages, updates); }, [status, messages, updates, user]);
-  useEffect(() => { if (ask && !busy) { cartWhenSent.current = inCart(cart); sendMessage({ text: ask }); onAsked(); } }, [ask, busy, sendMessage, onAsked]); // eslint-disable-line
+  useEffect(() => { if ((status === 'ready' || status === 'submitted') && messages.length) saveChat(user, messages, updates, sent.current); }, [status, messages, updates, user]);
+  useEffect(() => { if (ask && !busy) { begin(); sendMessage({ text: ask }); onAsked(); } }, [ask, busy, sendMessage, onAsked]); // eslint-disable-line
   useEffect(() => { if (!messages.length && !updates.length) return; end.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || !scrolled.current ? 'auto' : 'smooth' }); scrolled.current = true; }, [messages, updates, status, live.map((o) => o.status).join(), group?.code]);
 
   const told = useRef(news.length);
@@ -205,8 +221,22 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   const refused = error && refusal(error);
   const last = messages.at(-1) as Any | undefined;
   // The work may be done although the answer never came. Sending "add a vada" once more would then add a second one.
-  const moved = Boolean(refused && !refused.code && cart && inCart(cart) !== cartWhenSent.current);
-  const unanswered = !busy && !refused && last?.role === 'user';
+  const moved = cart ? changeSince(sent.current.state, cart, orders) : '';
+  const unanswered = !busy && !refused && (stopped || last?.role === 'user');
+  const halt = () => { stop(); setStopped(true); api('/api/chat/stop', 'POST', { run: sent.current.run }).catch(() => {}).finally(() => lost.current()); };
+  /** Sends the last message once more, but only after making sure that the first try can do nothing any more and did nothing so far. */
+  const again = async () => {
+    if (checking) return;
+    setChecking(true); setTrouble('');
+    try {
+      if (sent.current.run) await api('/api/chat/stop', 'POST', { run: sent.current.run });
+      const now = await onChange();
+      if (!changeSince(sent.current.state, now.cart, now.orders)) { begin(); regenerate(); }
+    } catch (e) { setTrouble((e as Error).message); } finally { setChecking(false); }
+  };
+  const retry = (label: string) => (moved
+    ? <>{moved} <button className="link" onClick={() => (cart?.items.length ? send('Show my order') : onPanel())}>See it</button></>
+    : <><button className="link" onClick={again} aria-disabled={checking || undefined}>{checking ? 'One moment…' : label}</button>{trouble && ` ${trouble}`}</>);
   /** What Genie wants to know, for the buttons. It comes with the finished reply, so there are none while Genie is busy and none after an answer. */
   const question: Ask | undefined = !busy && last?.role === 'assistant' ? last.parts.findLast((p: Any) => p.type === 'data-ask')?.data : undefined;
   // A friend or the cart panel changed something after the order was shown, so it has to be shown again before a yes can count.
@@ -215,8 +245,8 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
   // The same after a refresh, or when another tab changed it: the last card must match the cart. An empty cart has nothing to say yes to.
   const card = messages.flatMap((m) => m.parts as Any[]).findLast((p) => p.toolName === 'preview_order' && p.output?.confirmation_id)?.output;
   const comparable = last?.id === compared && cart;
-  const nothing = question?.about === 'order' && (comparable ? !cart.items.length : last?.id === compared);
-  const outdated = Boolean(comparable && card && inCart(card) !== inCart(cart)) || edits !== editsSeen || updates.some((u) => u.after === messages.length && u.text.includes(' added '));
+  const nothing = question?.about === 'order' && comparable && !cart.items.length;
+  const outdated = comparable && card ? inCart(card) !== inCart(cart) : edits !== editsSeen || updates.some((u) => u.after === messages.length && u.text.includes(' added '));
   const model = last?.parts?.find((p: Any) => p.type === 'data-model')?.data.model as string | undefined;
   // A second tap on a dish card must not land on the Yes that has just appeared in the same place. Nobody reads an order in less than a second.
   const [readable, setReadable] = useState('');
@@ -269,8 +299,8 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
         {updatesAt(messages.length)}
         {status === 'submitted' && <p className="thinking"><i /><i /><i />Genie is thinking</p>}
         {refused && <p className="error" role="alert">{refused.code === 'UNAUTHENTICATED' ? 'You’ve been logged out.' : refused.message}{' '}
-          {refused.code === 'UNAUTHENTICATED' ? <button className="link" onClick={onLoggedOut}>Log in</button> : refused.code !== 'RATE_LIMITED' && (moved ? <>But your cart did change. <button className="link" onClick={() => send('Show my order')}>See it</button></> : <button className="link" onClick={() => regenerate()}>Try again</button>)}</p>}
-        {unanswered && <p className="error" role="status">Genie didn’t get to answer.{' '}<button className="link" onClick={() => regenerate()}>Ask again</button></p>}
+          {refused.code === 'UNAUTHENTICATED' ? <button className="link" onClick={onLoggedOut}>Log in</button> : refused.code !== 'RATE_LIMITED' && retry('Try again')}</p>}
+        {unanswered && <p className="error" role="status">{stopped ? 'Stopped.' : 'Genie didn’t get to answer.'}{' '}{retry('Ask again')}</p>}
         {question && <div ref={answers} tabIndex={-1} className="ideas answers" role="group" aria-label="Quick answers">
           {nothing && tap('Suggest something')}
           {question.about === 'order' && !nothing && <>
@@ -289,7 +319,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
         {voice.supported && <button type="button" className={voice.listening ? 'round on' : 'round'} onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop listening' : 'Speak your order'}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
         <input ref={box} value={input} onChange={(e) => setInput(e.target.value)} placeholder={voice.listening ? 'Listening…' : 'Dosa under ₹300'} aria-label="Message Genie" maxLength={1000} enterKeyHint="send" />
-        {busy ? <button type="button" className="send" onClick={() => stop()}>Stop</button> : <button className="send" disabled={!input.trim()}>Send</button>}
+        {busy ? <button type="button" className="send" onClick={halt}>Stop</button> : <button className="send" disabled={!input.trim()}>Send</button>}
       </form>
       <div className="foot">
         <label><input type="checkbox" checked={speak} onChange={(e) => { setSpeak(e.target.checked); if (!e.target.checked && 'speechSynthesis' in window) speechSynthesis.cancel(); }} /> Read replies aloud</label>

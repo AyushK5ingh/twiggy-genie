@@ -15,6 +15,7 @@ const Input = z.object({
   messages: z.array(z.looseObject({ role: z.enum(['user', 'assistant']), parts: z.array(Part) })).min(1),
   stream: z.boolean().default(true),
   mode: z.enum(['auto', 'basic']).default('auto'),
+  run: z.string().max(60).optional(), // the page's own name for this request, for the Stop button
 });
 
 /** Keeps the text, plus a short list of dishes the last reply offered so "the second one" still works. */
@@ -38,7 +39,7 @@ export const POST = route(async (req) => {
   await rateLimit(`chat:${user.id}`, 60, 3600);
   // The model sees the last 16 messages, but an allergy mentioned earlier still counts.
   const said = input.messages.map((m) => ({ role: m.role, text: m.parts.map((p) => (p.type === 'text' ? p.text ?? '' : '')).join(' ').slice(0, 4000) }));
-  const events = runGenie(user, history, { mode: input.mode === 'basic' ? 'basic' : undefined, said, signal: req.signal });
+  const events = runGenie(user, history, { mode: input.mode === 'basic' ? 'basic' : undefined, said, run: input.run });
 
   if (!input.stream) {
     const started = Date.now();

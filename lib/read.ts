@@ -258,7 +258,7 @@ const COMPANY = /\b(?:(?:to|that) (?:go(?:es)?|have|eat) )?(?:along )?with (?:(?
 export function read(text: string, limit = 1500, earlier?: string): Reading {
   let t = withoutLimits(withoutPlaces(text.slice(0, limit).replace(/[’‘]/g, "'")).replace(/\bw\/o\b/gi, 'without').toLowerCase(), earlier).replace(/\bbowls? of\b/g, ' ');
   for (const [re, to] of NOT_FOOD) t = t.replace(re, to);
-  if (VAGUE.test(t)) t = t.replace(COMPANY, ' ');
+  if (VAGUE.test(t)) { const rest = t.replace(COMPANY, ' '); if (rest !== t && !read(rest, limit, earlier).dishes.length) t = rest; }
   t = plain(t);
 
   const eta = Number(t.match(/(\d{1,3})\s*-?\s*(?:min|mins|minutes?)\b/)?.[1]) || undefined;

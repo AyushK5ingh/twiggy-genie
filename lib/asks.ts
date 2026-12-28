@@ -25,11 +25,12 @@ export function asks(reply: string, refused = false): Ask | undefined {
 
 /** "Say **check out** when it is right": what a reply tells the user to type can be a button too, but only for this short list. None of these orders anything. */
 const NEXT: [RegExp, (x: string) => string][] = [
+  [/only cancel all of it\. If you want that, say \*\*(cancel order \S+)\*\*/, () => 'Cancel the whole order'],
   [/\bsay \*\*(check out)\*\*/i, () => 'Check out'],
   [/\bsay \*\*(swap it for [^*]+)\*\*/i, (x) => `Swap for ${x}`], [/\bsay \*\*(add [^*]+)\*\* if you want it/i, (x) => `Add ${x}`],
 ];
 function next(reply: string): Ask | undefined {
-  const cancel = [...reply.matchAll(/^- \*\*(cancel the \w+ order)\*\*: (.+?) from /gm)].map(([, say, what]) => ({ label: `Cancel ${what}`, say }));
+  const cancel = [...reply.matchAll(/^\d+\. (.+?) from (.+?) \(\*\*(cancel order \S+)\*\*\)/gm)].map(([, what, place, say], i, all) => ({ label: `Cancel ${all.filter((x) => x[1] === what).length < 2 ? what : all.filter((x) => x[1] === what && x[2] === place).length < 2 ? `${what} from ${place}` : `number ${i + 1}`}`, say }));
   const dishes = cancel.length ? cancel : NEXT.flatMap(([re, label]) => { const say = reply.match(re)?.[1]; return say ? [{ label: label(say.replace(/^(?:swap it for|add) /i, '')), say }] : []; });
   return dishes.length ? { about: 'next', dishes } : undefined;
 }

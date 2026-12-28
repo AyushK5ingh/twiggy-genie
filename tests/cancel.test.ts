@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { asks } from '../lib/asks';
+import { askWhich, readCancel } from '../lib/cancel';
+
+/** What a message cancels, with two or three orders that are easy to mix up. A = pav bhaji, placed first. B = masala dosa. C = masala dosa and two idli. */
+const o = (id: string, place: string, items: [number, string][], status = 'PLACED') => ({ order_id: `TWG-${id}`, status, can_cancel: ['PLACED', 'ACCEPTED'].includes(status), restaurant: { name: place }, items: items.map(([quantity, name]) => ({ quantity, name })) });
+const P = o('AAAA1111', 'Urban Junction 109', [[1, 'Pav Bhaji (Special)']]), M = o('BBBB2222', 'Chaat Hub 1', [[1, 'Masala Dosa (Combo)']]), X = o('CCCC3333', 'Chaat Hub 1', [[1, 'Masala Dosa'], [2, 'Idli Sambar']]);
+const LIST = askWhich([P, M]);
+const say = (t: string, placed: any[], cart: string[] = [], reply = '') => { const r: any = readCancel(t, placed, cart.map((name) => ({ name })), reply); return r.do + (r.orders ? ' ' + r.orders.map((x: any) => x.order_id.slice(4, 5)).join('') : r.order ? ' ' + r.order.order_id.slice(4, 5) : ''); };
+const T: [string, any[], string, string[]?, string?][] = [];
+const two = [P, M];
+for (const t of ['cancel the first order', 'cancel the first one', 'please cancel the pav bhaji order', 'cancel pav bhaji', 'pehla order cancel kar do', 'cancel order TWG-AAAA1111', 'cancel the order from urban junction', 'can you cancel the first order please?', 'cancel 1 × pav bhaji (special)', 'cancel order 1', 'pav bhaji wala cancel karo', 'cancel first', 'cancel the 1st order pls', 'i want to cancel the first order']) T.push([t, two, 'cancel A']);
+for (const t of ['cancel the second order', 'cancel my last order', 'cancel the masala dosa', 'dusra cancel kar do', 'cancel the order from chaat hub 1', 'cancel the dosa order', 'cancel the latest one', 'cancel the most recent order']) T.push([t, two, 'cancel B']);
+for (const t of ['cancel both', 'cancel both orders', 'dono cancel kar do', 'cancel everything', 'cancel all my orders', 'cancel the first and second order', 'sab cancel karo']) T.push([t, two, 'cancel AB']);
+for (const t of ['cancel my order', 'cancel', 'cancel it', 'cancel the order please, wrong address', 'cancel the third order', 'keep the first order and cancel the second one', 'the first order is fine, cancel the second one', 'not the first order, cancel the second', 'pehla rehne do, dusra cancel karo', 'i want the first order, please cancel the other one', 'cancel all but the first order', 'cancel everything except the pav bhaji', 'cancel my order first', 'first cancel my order', "don't cancel the order from chaat hub 1, cancel the other", 'cancel the other one', 'cancel only the first order', 'cancel order TWG-ZZZZ9999', 'cancel two orders', 'cancel the first two orders']) T.push([t, two, 'ask']);
+for (const t of ['should i cancel the first order', 'did you cancel the first order', 'i might cancel the first order later', 'is it too late to cancel the first order', "don't cancel the first order", 'dono cancel mat karna', 'how do i cancel', 'cancel?', 'can i cancel the first order', 'if i cancel the first order do i pay', 'never cancel my order', "please don't cancel my order"]) T.push([t, two, 'no']);
+for (const t of ['masala dosa', 'yes', 'the first one', 'both', 'track my order']) T.push([t, two, 'none']);
+for (const [t, w] of [['the first one', 'cancel A'], ['first', 'cancel A'], ['1', 'cancel A'], ['2', 'cancel B'], ['pav bhaji', 'cancel A'], ['the pav bhaji one', 'cancel A'], ['the one from chaat hub 1', 'cancel B'], ['both', 'cancel AB'], ['both please', 'cancel AB'], ['dono', 'cancel AB'], ['second one please', 'cancel B'], ['no', 'no'], ['neither', 'no'], ['none of them', 'no'], ['actually add a coke', 'none'], ['i want another pav bhaji', 'none'], ['yes', 'none'], ['cancel the first one', 'cancel A'], ['chicken biryani', 'none'], ['which one is faster?', 'none'], ['keep both', 'no'], ['the last one', 'cancel B']] as const) T.push([t, two, w, [], LIST]);
+// the list was shown in another order than the orders were placed: then the list counts
+T.push(['the first one', [M, P], 'cancel A', [], LIST], ['cancel the first one', [M, P], 'cancel A', [], LIST]);
+const lateA = { ...P, status: 'PREPARING', can_cancel: false }, goneA = { ...P, status: 'CANCELLED', can_cancel: false };
+T.push(['cancel the first order', [lateA, M], 'cancel A'], ['cancel the first order', [goneA, M], 'cancel A'], ['cancel my order', [lateA, M], 'ask'], ['cancel my order', [goneA, M], 'cancel B'], ['cancel my last order', [P, { ...M, status: 'CANCELLED' }], 'cancel B'], ['cancel both', [goneA, { ...M, status: 'CANCELLED' }], 'cancel AB']);
+T.push(['cancel the idli', [X], 'part C'], ['i want to cancel one idli', [X], 'part C'], ['cancel the dosa and add a vada', [X], 'none'], ['cancel my order', [X], 'cancel C'], ['cancel my order, i changed my mind', [X], 'cancel C'], ['cancel the masala dosa and idli order', [X], 'part C'], ['cancel half of my order', [X], 'ask'], ['cancel the order but keep the idli', [X], 'ask'], ['cancel', [X], 'cancel C'], ['cancel order pls', [X], 'cancel C'], ['yes, cancel it', [X], 'cancel C'], ['ok cancel kar do', [X], 'cancel C'], ['nope cancel it', [X], 'cancel C']);
+T.push(['dono cancel kar do', [M], 'none', ['Pav Bhaji']], ['cancel all orders', [M], 'ask', ['Pav Bhaji']], ['cancel my order', [M], 'none', ['Pav Bhaji']], ['cancel my last order', [M], 'cancel B', ['Pav Bhaji']], ['cancel the masala dosa order', [M], 'cancel B', ['Pav Bhaji']], ['cancel the pav bhaji', [M], 'none', ['Pav Bhaji']], ['cancel the biryani and get me a pav bhaji', two, 'none', ['Idli Sambar']], ['cancel the dosa', [M], 'none', ['Masala Dosa']], ['cancel the dosa order', [M], 'ask', ['Masala Dosa']]);
+T.push(['the first one', two, 'cancel A', [], 'Which order should I cancel: the Pav Bhaji from Urban Junction 109 or the Masala Dosa from Chaat Hub 1?'], ['cancel it', [], 'none']);
+T.push(['the first one', two, 'none', [], 'Order **TWG-AAAA1111** is cancelled: 1 × Pav Bhaji from Urban Junction 109.\n\n1. **Dabeli** from **Chaat Hub 1**, ₹90\n2. **Pani Puri** from **Chaat Hub 1**, ₹90\n\nWhich one would you like?']);
+
+describe('cancelling a placed order', () => {
+  it.each(T.map(([t, placed, want, cart, reply]) => ({ t, placed, want, cart, reply })))('"$t" means $want', ({ t, placed, want, cart, reply }) => expect(say(t, placed, cart, reply)).toBe(want));
+  it('gives every order in the question its own button, with its number', () => {
+    expect(asks(LIST)).toEqual({ about: 'next', dishes: [{ label: 'Cancel 1 × Pav Bhaji (Special)', say: 'cancel order TWG-AAAA1111' }, { label: 'Cancel 1 × Masala Dosa (Combo)', say: 'cancel order TWG-BBBB2222' }] });
+    expect((asks(askWhich([P, { ...P, order_id: 'TWG-DDDD4444' }])) as any).dishes.map((d: any) => d.label)).toEqual(['Cancel number 1', 'Cancel number 2']);
+  });
+});

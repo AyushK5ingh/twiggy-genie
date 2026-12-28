@@ -741,17 +741,24 @@ describe('what a release review found', () => {
     for await (const e of runGenie(c.user, [{ role: 'user', text: 'masala dosa' }, { role: 'assistant', text: card }, { role: 'user', text: 'yes' }], { mode: 'basic' })) if (e.type === 'text') out += e.delta;
     expect(out).toMatch(/is already placed with/);
   });
-  it('orders nothing when the user has pressed Stop', async () => {
+  it('changes nothing after the user has pressed Stop, and the next message works again', async () => {
     const c = await chat();
     const card = await c.say('masala dosa');
     const { runGenie } = await import('../lib/genie');
-    for await (const _ of runGenie(c.user, [{ role: 'user', text: 'masala dosa' }, { role: 'assistant', text: card }, { role: 'user', text: 'yes' }], { mode: 'basic', signal: AbortSignal.abort() })) void _;
+    const { stopChat } = await import('../lib/commerce');
+    const yes = async (run: string) => { for await (const _ of runGenie(c.user, [{ role: 'user', text: 'masala dosa' }, { role: 'assistant', text: card }, { role: 'user', text: 'yes' }], { mode: 'basic', run })) void _; };
+    await stopChat(c.user.id, 'a'); await yes('a');
     expect(await c.order()).toBeNull();
+    for await (const _ of runGenie(c.user, [{ role: 'user', text: 'add 2 medu vada' }], { mode: 'basic', run: 'a' })) void _;
+    expect(await c.cart()).toBe('1 masala dosa (combo)');
+    await yes('b');
+    expect(await c.order()).toBe('PLACED');
   });
   it('takes the chai in "a snack with chai" as company, not as the order', async () => {
     const { askedDishes } = await import('../lib/basic');
     for (const t of ['Something to snack on with chai', 'something to go with my coffee', 'chai ke saath kuch']) expect(askedDishes(t), t).toEqual([]);
     expect(askedDishes('chai and a dosa').flat()).toContain('chai');
+    expect(askedDishes('idli with coffee for breakfast').flat()).toContain('coffee'); // no menu has it, and Genie should say so
     const c = await chat();
     await c.say('Something to snack on with chai');
     expect(await c.cart()).not.toBe('');
@@ -779,10 +786,17 @@ describe('what a release review found', () => {
     const c = await chat({ diet: 'jain', budget: 200 });
     await c.say('khichdi');
     const { goodNow } = await import('../lib/home');
-    const cards = (await goodNow(c.user, 13)).dishes.filter((d) => d.ask.includes('under'));
-    for (const d of cards.slice(0, 3)) {
+    for (const d of (await goodNow(c.user, 13)).dishes.slice(0, 4)) {
       const reply = await c.say(d.ask);
-      if (/Should I replace it/.test(reply)) expect(await c.say('Yes, replace it'), d.ask).toContain(`₹${d.price}\n`);
+      expect(/Should I replace it/.test(reply) ? await c.say('Yes, replace it') : reply, d.ask).toContain(`₹${d.price}\n`);
     }
+  });
+  it('gives the listed dish at the listed price when it is named, and a card its own price next to the same dish', async () => {
+    const c = await chat();
+    const list = await c.say('suggest some dinner under 300');
+    const [, name, , price] = list.match(/^\d\. \*\*(Masala Dosa.*?)\*\* from \*\*(.+?)\*\*, ₹(\d+)/m)!;
+    expect(await c.say('2 masala dosa')).toContain(`- 2 × ${name}, ₹${2 * Number(price)}\n`);
+    c.startOver();
+    expect(await c.say(`${name} from Chaat Hub 1 at ₹343`)).toMatch(/× Masala Dosa \(Combo\), ₹343\n/);
   });
 });

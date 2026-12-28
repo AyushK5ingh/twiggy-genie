@@ -19,6 +19,7 @@ function useCover(open: boolean, close: () => void) {
   }, [covers, close]);
   return covers;
 }
+const TOLD = 'twiggy-told';
 const NARROW = '(max-width: 860px)';
 
 export function App() {
@@ -58,7 +59,7 @@ export function App() {
     const [c, o] = await Promise.all([api<Cart>('/api/cart'), api<{ orders: Order[] }>('/api/orders')]);
     setCart(c);
     setOrders(o.orders);
-    return o.orders;
+    return { cart: c, orders: o.orders };
   }, []);
 
   // After Stop, a refresh or a lost connection the server may still finish what it was told, such as placing the order.
@@ -66,16 +67,18 @@ export function App() {
   const settling = useRef<number[]>([]);
   const settled = useCallback(() => { settling.current.forEach(clearTimeout); settling.current = []; }, []);
   useEffect(() => settled, [settled]);
-  const known = useRef(new Set<string>());
+  const known = useRef(new Set<string>()); // kept for this tab, so a refresh does not say it again
+  const tell = (id: string) => { known.current.add(id); try { sessionStorage.setItem(TOLD, [...known.current].join()); } catch { /* storage is off */ } };
+  useEffect(() => { try { for (const id of sessionStorage.getItem(TOLD)?.split(',') ?? []) known.current.add(id); } catch { /* storage is off */ } }, []);
   const latest = useRef<Order[]>([]);
   latest.current = orders;
   const settle = useCallback((heard: string) => {
     settled();
     for (const o of latest.current) known.current.add(o.order_id);
-    settling.current = [0, 1, 3, 7, 15, 30].map((s) => window.setTimeout(() => refresh().then((list) => {
+    settling.current = [0, 1, 3, 7, 15, 30].map((s) => window.setTimeout(() => refresh().then(({ orders: list }) => {
       for (const o of list) {
         if (known.current.has(o.order_id) || heard.includes(o.order_id) || Date.now() - Date.parse(o.placed_at) > 120_000) continue;
-        known.current.add(o.order_id);
+        tell(o.order_id);
         setNews((n) => [...n, `Your order from ${o.restaurant.name} is placed.${o.can_cancel ? ' You can still cancel it in the cart.' : ''}`]);
       }
     }).catch(() => {}), s * 1000));
@@ -131,7 +134,7 @@ export function App() {
           {live.length ? 'Order' : 'Cart'}{count > 0 && <span key={count} className="badge">{count}</span>}
         </button>
       </header>
-      <Chat key={chatKey} onEdit={() => setEditing(true)} covered={covers} ask={ask} onAsked={asked} edits={edits} user={user} onChange={() => { settled(); return refresh(); }} onLost={settle} cart={cart} live={live} onOrder={updateOrder} onNew={() => { forgetChat(user); setNews([]); settle(''); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
+      <Chat key={chatKey} onEdit={() => setEditing(true)} covered={covers} ask={ask} onAsked={asked} edits={edits} user={user} onChange={() => { settled(); return refresh(); }} onLost={settle} cart={cart} orders={orders} onPanel={showPanel} live={live} onOrder={updateOrder} onNew={() => { forgetChat(user); setNews([]); settle(''); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
       <SidePanel open={panel} covers={covers} onClose={hidePanel} onCheckout={() => { if (covers) hidePanel(); setAsk('Show my order'); }} cart={cart} setCart={(c) => { setCart(c); setEdits((n) => n + 1); if (group) checkGroup(); }} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
       {editing && (
         <ProfileDialog user={user} onClose={() => setEditing(false)}

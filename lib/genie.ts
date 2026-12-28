@@ -3,9 +3,10 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
 import { askedDishes, basicReply, doubtAbout, hasDetail, previewText, type History } from './basic';
+import { askedToCancel, readCancel } from './cancel';
 import { holdLimits, pendingConfirmation, recentOrders, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
-import { agreesTo, answeredReply, asksToOrder, budgetSaid, INVITE, showsOrder, soundsLikeOrdering } from './consent';
+import { agreesTo, answeredReply, asksToOrder, budgetSaid, INVITE, showsOrder, soundsLikeOrdering, isAffirmative } from './consent';
 import { tighten } from './domain';
 import { heard, readChat, statesLimit, type Saved } from './limits';
 import { candidates, rest } from './llm';
@@ -98,7 +99,7 @@ async function connect(ctx: Ctx) {
   return { client, call, close: () => client.close() };
 }
 
-export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: History; signal?: AbortSignal } = {}): AsyncGenerator<GenieEvent> {
+export async function* runGenie(user: User, history: History, options: { mode?: 'basic'; said?: History; run?: string } = {}): AsyncGenerator<GenieEvent> {
   const sql = await db();
   const [{ now }] = await sql`select now() as now`;
   const latest = history.at(-1)!.text;
@@ -116,13 +117,14 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   const shown = Boolean(waiting && waiting.total === before.total && showsOrder(lastReply, before) && asksToOrder(lastReply));
   const saidYes = agreesTo(latest, before) && shown;
   // The answer to a yes can get lost, by a refresh or a bad connection. A second yes to the same card must not sound as if nothing was ordered.
-  const done = !before.items.length && asksToOrder(lastReply) && agreesTo(latest, { items: [], total: 0 }) ? orders.find((o) => showsOrder(lastReply, o)) : undefined;
+  const done = !before.items.length && asksToOrder(lastReply) && agreesTo(latest, { items: [], total: 0 }) ? orders.find((o) => o.status !== 'CANCELLED' && showsOrder(lastReply, o)) : undefined;
   if (done) {
     yield { type: 'text', delta: `Order **${done.order_id}** is already placed with ${done.restaurant.name}, so there is nothing more to confirm.` };
     yield { type: 'done', model: 'basic', usage: { input: 0, output: 0 }, toolCalls: 0 };
     return;
   }
   const ctx: Ctx = {
+    run: options.run,
     ...limits,
     turn: { startedAt: now as Date, affirmative: saidYes },
   };
@@ -139,8 +141,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   const traced = async (name: string, args: Record<string, unknown>, id = `t${toolCalls}`) => {
     toolCalls++;
     queue.push({ type: 'tool-start', id, name, input: args });
-    // The user pressed Stop, or left, before the order went out.
-    const output: any = name === 'place_order' && options.signal?.aborted ? { error: { code: 'STOPPED', message: 'The user pressed Stop, so nothing was ordered.' } } : await mcp.call(name, args);
+    const output: any = await mcp.call(name, args);
     if (name === 'place_order' && !output.error) placed = output;
     if (name === 'add_to_cart' && !output.error) { cartChanged = true; preview = null; }
     if (name === 'preview_order') preview = output.error ? null : output;
@@ -164,6 +165,21 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     return { error: { code: 'SUBSTITUTE_NEEDS_YES', message: `${user.city} has no ${wanted} that is open and safe for this user, so ${dish.name} was not added. Tell the user that, offer ${dish.name} by name with its price and restaurant, and ask if they want it. Do not call more tools now.` } };
   };
 
+  // A model may pick the wrong order, or take "should I cancel?" as a wish. A cancelled order cannot come back, so code reads the message too.
+  const refuseCancel = (args: Record<string, unknown>) => {
+    const asked = replies.at(-1) ?? '';
+    const read = readCancel(latest, [...orders].reverse(), before.items, asked);
+    const id = String(args.order_id ?? '').trim().toUpperCase();
+    if (read.do === 'cancel' && read.orders.some((o) => o.order_id === id)) return null;
+    // "Yes" to "Should I cancel the Pav Bhaji from Urban Junction 109?"
+    const about = askedToCancel(asked, orders);
+    if (read.do === 'none' && about.length === 1 && about[0].order_id === id && isAffirmative(latest)) return null;
+    const why = read.do === 'no' ? 'The user asked about cancelling or said not to. Nothing was cancelled. Answer them.'
+      : read.do === 'part' ? 'The user named one dish of an order with more in it. A placed order cannot be changed, only cancelled as a whole. Say so, and ask if they want that.'
+      : 'It is not clear that the user wants to cancel this order. Nothing was cancelled. Ask them which one to cancel, and name each order by its dishes and restaurant.';
+    return { error: { code: 'CANCEL_NOT_CLEAR', message: why } };
+  };
+
   try {
     if (options.mode !== 'basic' && candidates().length) {
       const { tools: listed } = await mcp.client.listTools();
@@ -172,16 +188,16 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
         inputSchema: jsonSchema(plainSchema(t.inputSchema) as never),
         execute: async (args, { toolCallId }) => {
           const input = (args ?? {}) as Record<string, unknown>;
-          const refused = t.name === 'add_to_cart' ? await refuseSubstitute(input) : null;
+          const refused = t.name === 'add_to_cart' ? await refuseSubstitute(input) : t.name === 'cancel_order' ? refuseCancel(input) : null;
           if (!refused) return traced(t.name, input, toolCallId);
           toolCalls++;
-          offered = true;
+          offered = true; // the reply asks about something else than the order in the cart
           queue.push({ type: 'tool-start', id: toolCallId, name: t.name, input }, { type: 'tool-end', id: toolCallId, name: t.name, output: refused });
           return refused;
         },
       })]));
       const [cart, usual] = await Promise.all([viewCart(ctx), usualDishes(user)]);
-      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, underWay: orders.filter((o) => o.status !== 'DELIVERED'), unsure: [...chat.unsure, ...(chat.unsureDiet ? [`${chat.unsureDiet} food`] : [])], still: [...chat.still.allergens, ...(chat.still.diet ? [`${chat.still.diet} food only`] : [])] })}`;
+      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, underWay: orders.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status)), unsure: [...chat.unsure, ...(chat.unsureDiet ? [`${chat.unsureDiet} food`] : [])], still: [...chat.still.allergens, ...(chat.still.diet ? [`${chat.still.diet} food only`] : [])] })}`;
       const messages: ModelMessage[] = history.map((m) => ({ role: m.role, content: m.text }));
 
       let used = '';
