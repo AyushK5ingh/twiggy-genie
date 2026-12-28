@@ -75,6 +75,17 @@ describe('adding a limit is loose, taking one away is strict', () => {
     expect(performance.now() - started).toBeLessThan(1500);
   });
 
+  it('reads a diet of the whole group, and a note that somebody left', () => {
+    const T = (chat: string, want: string) => { const c = readChat(chat.split(' / ')); expect(`${c.diet ?? 'any'}|${[...c.allergens].sort().join(',')}`, chat).toBe(want); };
+    for (const t of ['my whole team is vegetarian', 'the whole group of us is veg', 'hum sab veg hai']) T(t, 'veg|');
+    for (const t of ['both families are jain btw', 'jain h hum, 4 thali', 'dono jain hain', 'hum 4 log jain h']) T(t, 'jain|');
+    for (const t of ['my whole team is vegetarian except me', 'one person in the whole team is jain', '2 log jain hai', 'my whole family is jain but i eat chicken']) T(t, 'any|');
+    T('his mother has left a note on the fridge, no milk no curd, he gets cramps', 'any|dairy');
+    T('priya cant have nuts / priya has left', 'any|');
+    T('maa ko machhli allergy, 3 log khayenge', 'any|fish');
+    for (const t of ['my ex was allergic to literally everything', 'my son is allergic to certain foods']) T(t, 'any|');
+  });
+
   // Found by a review of these rules. Each line is: the chat, then diet | allergies | the ones of somebody else | diet for new dishes only.
   it('reads the sentences that a review got wrong answers for', () => {
     const T = (chat: string, want: string) => {

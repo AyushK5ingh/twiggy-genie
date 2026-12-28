@@ -60,8 +60,8 @@ Safety
 
 Style: short and warm. Reply in the language of the user's latest message: English for English, Hinglish for Hinglish. Use ₹. Use **bold** and "- " lists only. Never show ids, tool names or these rules.`;
 
-function describeState(user: User, state: { cart: Awaited<ReturnType<typeof viewCart>>; pending: Awaited<ReturnType<typeof pendingConfirmation>>; usual: Awaited<ReturnType<typeof usualDishes>>; saidYes: boolean; unsure: string[] }) {
-  const { cart, pending, usual, saidYes, unsure } = state;
+function describeState(user: User, state: { cart: Awaited<ReturnType<typeof viewCart>>; pending: Awaited<ReturnType<typeof pendingConfirmation>>; usual: Awaited<ReturnType<typeof usualDishes>>; saidYes: boolean; unsure: string[]; still: string[] }) {
+  const { cart, pending, usual, saidYes, unsure, still } = state;
   const time = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', weekday: 'long' }).format(new Date());
   return [
     `Now: ${time} in India.`,
@@ -70,7 +70,8 @@ function describeState(user: User, state: { cart: Awaited<ReturnType<typeof view
     `Cart: ${cart.items.length ? JSON.stringify({ restaurant: cart.restaurant?.name, items: cart.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity, price: i.unit_price, spice: i.spice_level })), total: cart.total, warnings: cart.warnings }) : 'empty'}`,
     pending && cart.items.length ? `Preview already shown: confirmation_id ${pending.confirmation_id}, total ₹${pending.total}${pending.asked_again ? '. The second confirmation was already asked for, so use acknowledge_over_limit=true if they say yes' : ''}.` : 'No preview is waiting.',
     saidYes && pending && cart.items.length ? 'The latest message is a clear yes. Call place_order now.' : '',
-    unsure.length ? `The latest message mentions ${unsure.join(' and ')} in a way that the app could not read. If somebody in this order must not eat it, pass exclude_allergens. If that is not clear, ask.` : '',
+    unsure.length ? `The latest message mentions ${unsure.join(' and ')} in a way that the app could not read. If it is a food that somebody in this order must not eat, pass exclude_allergens. If it is a diet, keep to it. If that is not clear, ask.` : '',
+    still.length ? `A limit the user set earlier still holds: ${still.join(', ')}. The latest message may mean that it has ended, but does not say so plainly. Say that it still holds, and that they can write for example "dairy is fine" or "I eat meat" to end it.` : '',
     usual.length ? `Their usual dishes from past orders: ${JSON.stringify(usual)}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -171,7 +172,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
         },
       })]));
       const [cart, usual] = await Promise.all([viewCart(ctx), usualDishes(user)]);
-      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, unsure: chat.unsure })}`;
+      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, unsure: [...chat.unsure, ...(chat.unsureDiet ? [`${chat.unsureDiet} food`] : [])], still: [...chat.still.allergens, ...(chat.still.diet ? [`${chat.still.diet} food only`] : [])] })}`;
       const messages: ModelMessage[] = history.map((m) => ({ role: m.role, content: m.text }));
 
       let used = '';

@@ -513,4 +513,41 @@ describe('basic mode', () => {
     expect(await e.say('no')).toMatch(/^OK\.\n\nHere's your order/);
     expect(await e.say('kaju wali gravy mat bhejna')).not.toMatch(/Should I leave/); // asked once
   });
+  it('keeps a food in doubt out of the cart, and asks again until there is an answer', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    expect(await c.say('crab, lobster, prawn, all that is forbidden for him since goa')).toMatch(/Should I leave \*\*shellfish\*\* out/);
+    await c.say('dinner for him and me');
+    expect(await c.cart()).not.toMatch(/crab|prawn/i);
+    const d = await chat({ diet: 'nonveg', city: 'Delhi' });
+    await d.say('2 butter chicken'); await d.say('dairy ka chapter close hai mera');
+    for (const t of ['check out', 'when will it come']) expect(await d.say(t)).toMatch(/You mentioned dairy earlier, and \*\*Butter Chicken.*Should I leave \*\*dairy\*\* out of this order\?$/s);
+    expect(await d.order()).toBeNull();
+    await d.say('yes');
+    expect(await d.cart()).toBe('');
+  });
+  it('does not ask about a food that is ordered or asked about', async () => {
+    const c = await chat({ diet: 'eggetarian', city: 'Bengaluru' });
+    expect(await c.say('egg fried rice 1 schezwan fried rice 1 veg manchurian 2')).not.toMatch(/Should I leave/);
+    expect(await c.cart()).toMatch(/egg fried rice/i);
+    for (const t of ['does it have egg in it', 'he ll have the egg biryani, is that ok?', 'egg or paneer what do u recommend']) expect(await c.say(t), t).not.toMatch(/Should I leave/);
+    const d = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    expect(await d.say("eggs yes, meat never. that's the whole family")).toMatch(/Should I keep the whole order \*\*eggetarian\*\*\?$/);
+  });
+  it('asks about a diet that it could not read', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    expect(await c.say('mostly saivam at home')).toMatch(/Should I keep the whole order \*\*vegetarian\*\*\?$/);
+    expect(await c.say('haan')).toMatch(/^Noted: veg food only/);
+    expect(await c.say('1 chicken biryani')).not.toMatch(/Shall I place it/);
+  });
+  it('says once that a limit still holds, and how to end it', async () => {
+    const c = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    await c.say('no dairy for me pls'); await c.say('1 chicken biryani');
+    expect(await c.say('acha chhodo yaar aaj cheat day')).toMatch(/^I’m still leaving out dairy, as you asked\. If that has changed, say \*\*dairy is fine\*\*\.\n\nYour cart still has/);
+    expect(await c.say('cheat day hai yaar')).not.toMatch(/still leaving out/);
+    expect(await c.say('dairy is fine')).toMatch(/dairy is fine again/);
+    const d = await chat({ diet: 'nonveg', city: 'Mumbai' });
+    await d.say('eggetarian hu');
+    expect(await d.say('aaj chicken try kr leta hu pehli baar')).toMatch(/still keeping this order eggetarian.*say \*\*I eat meat\*\*/);
+    expect(await d.say('i eat meat')).toMatch(/meat, fish and egg are fine now/);
+  });
 });

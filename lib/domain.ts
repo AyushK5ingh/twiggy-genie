@@ -34,7 +34,7 @@ export const SYNONYMS: Record<string, string[]> = {
   mungfali: ['peanut'], moongphali: ['peanut'], 'peanut butter': ['peanut'], hazelnut: ['tree_nut'], 'dry fruit': ['tree_nut'],
   yogurt: ['dairy'], yoghurt: ['dairy'], dahi: ['dairy'], cream: ['dairy'], casein: ['dairy'], whey: ['dairy'], flour: ['gluten'], rava: ['gluten'], suji: ['gluten'],
   fish: ['fish'], sesame: ['sesame'], til: ['sesame'], mustard: ['mustard'],
-  milky: ['dairy'], kheer: ['dairy'], doodh: ['dairy'], dudh: ['dairy'], makhan: ['dairy'], malai: ['dairy'], akhrot: ['tree_nut'], atta: ['gluten'], ande: ['egg'], jhinga: ['shellfish'], machli: ['fish'], macchi: ['fish'], machhi: ['fish'], surmai: ['fish'], gehu: ['gluten'], gehun: ['gluten'], shelfish: ['shellfish'],
+  milky: ['dairy'], kheer: ['dairy'], doodh: ['dairy'], dudh: ['dairy'], makhan: ['dairy'], malai: ['dairy'], akhrot: ['tree_nut'], atta: ['gluten'], ande: ['egg'], jhinga: ['shellfish'], machli: ['fish'], machhli: ['fish'], machchi: ['fish'], macchi: ['fish'], machhi: ['fish'], maach: ['fish'], meen: ['fish'], chingri: ['shellfish'], eral: ['shellfish'], kolambi: ['shellfish'], surmai: ['fish'], gehu: ['gluten'], gehun: ['gluten'], shelfish: ['shellfish'],
   'soy milk': ['soy'], 'soya milk': ['soy'], 'almond milk': ['tree_nut'], 'coconut milk': [], // not dairy
 };
 

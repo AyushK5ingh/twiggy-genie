@@ -5,8 +5,10 @@ describe('what counts as a yes', () => {
   it('accepts only a clear yes', () => {
     for (const t of ['yes', 'Yes!', 'haan kar do', 'ok place it', 'go ahead', 'yes please', 'confirm', 'theek hai', 'yes, go ahead and place the order please', 'ok 👍', 'haan ji order kar do', 'yes that’s fine', 'sounds good', 'haan bhej do', 'chalo wahi, confirm', 'hmm ok yes go ahead',
       "Yes, I'm sure", 'yes 😊', 'yess', 'yea', 'yes i want it', 'yes that works', 'go ahead with the order', 'proceed with the order', 'haan mangwa lo', 'kar dijiye', 'हाँ', 'हाँ, ठीक है', '👍🏽', 'theek h bhej do', 'great, place it',
+      'ofcourse! order it', 'yes yes yes order nowww 😭', 'kyu nahi, zaroor kar do', 'sure thing, send it through', 'सही है, कर दो ऑर्डर', 'ys plese plce the ordr', 'ho jaye, order kar de bhai',
       'nothing else, place it', 'ok leave it. place the order', 'koi na, bas itna hi. order laga do', "that's all, confirm"]) expect(isAffirmative(t), t).toBe(true);
     for (const t of ['yes but make it two', 'no', "don't place it", 'yes?', 'wait', 'nahi', 'yes, add a dosa', 'something nice', 'okay remove the dal', '', 'ok never mind', 'okay what is the total', 'ok hold on, let me think', 'should I place the order', 'sure later', 'order', 'thanks', 'is it okay', 'is it done', 'ok is my order confirmed', 'do kar do', 'hmm ok',
+      'kyu nahi', 'kyun nahi chahiye', 'ho jaye to batana', 'of course not', 'daal do', 'order me daal do', 'zaroor batao', 'dont wait for me', "that's what i want",
       'nice place', 'this place is good', 'great place', 'good order', 'ha ha nice', 'haha', 'all good, thanks', 'ok leave it', 'nothing else', 'yes at 8pm', 'yes 👎', 'yes ❌', 'ok i want', 'yes only the dosa', 'place']) expect(isAffirmative(t), t).toBe(false);
   });
 

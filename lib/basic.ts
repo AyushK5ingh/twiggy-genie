@@ -6,8 +6,8 @@
  * a question or a "don't" never changes the cart, every change to the cart is said out loud, and anything unclear changes nothing.
  */
 import { agreesTo } from './consent';
-import { dishHasAllergen, MAX_QUANTITY } from './domain';
-import { askAbout, askedAbout, heard, readChat, statedConstraints } from './limits';
+import { dishHasAllergen, MAX_QUANTITY, normalizeAllergens } from './domain';
+import { askAbout, askAboutDiet, askedAbout, askedAboutDiet, heard, NO_LEAVE_IN, readChat, statedConstraints, unanswered } from './limits';
 import { baseName, nameWords, placeIn, read, withoutPlaces, type Kind, type Named, type Reading } from './read';
 
 export { askedDishes } from './read';
@@ -139,19 +139,24 @@ export async function basicReply(history: History, call: Call): Promise<string> 
   const words = heard(history);
   const told = history.map((m) => (m.role === 'user' ? { ...m, text: words.shift()! } : m));
   const cart = await call('view_cart', {});
-  const aside: Aside = { lifted: [], unsure: [] };
+  const aside: Aside = { lifted: [], unsure: [], still: '' };
   const reply = await respond(told, call, cart, aside);
   if (reply.startsWith('Order **')) return reply;
   const now = (await call('__cart', {})).items ?? [];
   const note = [...aside.lifted.filter((x) => !reply.includes(x)), changes(cart.items ?? [], now, reply)].filter(Boolean).join(' ');
   // Ask about a food that may be a limit, once. The question takes the place of "shall I place it?", so a yes answers only this.
   const ask = aside.unsure.filter((a) => !history.some((m) => m.role === 'assistant' && askedAbout(m.text)?.includes(a.replace(/_/g, ' '))));
-  const rest = !ask.length ? reply : /^(?:$|I didn’t get that|I can’t answer that|What are you in the mood)/.test(reply) ? (now.length ? `Your cart has ${listed(now)}.` : '')
+  // A question without an answer comes back when a dish with that food is in the cart.
+  const open = ask.length ? [] : unanswered(history).filter((a) => now.some((i: Line) => dishHasAllergen(i, a)));
+  const diet = !ask.length && !open.length && aside.diet && !history.some((m) => m.role === 'assistant' && askedAboutDiet(m.text)) ? askAboutDiet(aside.diet) : '';
+  const rest = !ask.length && !open.length && !diet ? reply : /^(?:$|I didn’t get that|I can’t answer that|What are you in the mood)/.test(reply) ? (now.length ? `Your cart has ${listed(now)}.` : '')
     : reply.replace(/\s*(?:Shall I place it\? Reply \*\*yes\*\* to confirm\.|Reply \*\*yes\*\* to place it, or tell me what to change\.)$/, '');
-  return [note, rest, ask.length && askAbout(ask)].filter(Boolean).join('\n\n');
+  // Once is enough: the next message about the same food gets only its answer.
+  const still = /still leaving out/.test(reply) || history.some((m) => m.text.includes(aside.still)) ? '' : aside.still;
+  return [note, still, still ? rest.replace(/^I didn’t get that, so I haven’t changed anything\.\s*/, '') : rest, ask.length ? askAbout(ask) : open.length ? `You mentioned ${allergyNames(open)} earlier, and ${and(now.filter((i: Line) => open.some((a) => dishHasAllergen(i, a))).map((i: Line) => `**${i.name}**`))} has it. ${askAbout(open).replace(/^.*?\. /, '')}` : diet].filter(Boolean).join('\n\n');
 }
-/** What to say next to the answer: a limit that this message ended, and foods that may be a new one. */
-type Aside = { lifted: string[]; unsure: string[] };
+/** What to say next to the answer: a limit that this message ended, one that it may have ended, and foods that may be a new one. */
+type Aside = { lifted: string[]; unsure: string[]; diet?: string; still: string };
 
 // ------------------------------------------------------------ what was asked
 
@@ -281,8 +286,14 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
   const last = current();
   const saved = await call('__saved', {}); // limits from an earlier chat about this cart
   const chat = readChat([...mine, text], '', saved);
-  // "One egg curry" names egg and orders it. "She was in hospital after an egg curry" does not.
-  next.unsure = chat.unsure.filter((a) => HARMED.test(text) || !r.dishes.some((d) => dishHasAllergen({ name: d.name, allergens: [] }, a)));
+  // "Prawns" on its own is a wish. "Prawns and me, bad idea" may be a limit.
+  next.unsure = HARMED.test(text) || t.split(' ').length > 3 ? chat.unsure : [];
+  // While a food is in doubt, nothing with it is offered.
+  if (next.unsure.length) { const plain = call; call = (name, args) => plain(name, /^(?:search_restaurants|get_menu)$/.test(name) ? { ...args, exclude_allergens: next.unsure } : args); }
+  next.diet = chat.unsureDiet;
+  const left = chat.still.allergens.filter((a) => !next.unsure.includes(a));
+  if (left.length) next.still = `I’m still leaving out ${allergyNames(left)}, as you asked. If that has changed, say **${allergyNames(left)} ${left.length > 1 ? 'are' : 'is'} fine**.`;
+  else if (chat.still.diet) next.still = `I’m still keeping this order ${chat.still.diet === 'veg' ? 'vegetarian' : chat.still.diet}, as you asked. If that has changed, say **I eat meat**.`;
   const blocked = items.filter((i) => chat.others.some((a) => dishHasAllergen(i, a)));
   const waiting = blocked.length ? `Your cart has ${listed(items)}. I can’t order it yet, because ${and(blocked.map((i) => `**${i.name}**`))} ${blocked.length > 1 ? 'contain' : 'contains'} ${allergyNames(chat.others.filter((a) => blocked.some((i) => dishHasAllergen(i, a))))}.`
     : last ? `Your order of ${listed(items)} for ${rupees(cart.total)} is still waiting. Reply **yes** to place it, or tell me what to change.` : '';
@@ -456,11 +467,11 @@ async function respond(history: History, call: Call, cart: any, next: Aside): Pr
     return `Order **${order.order_id}** is placed with ${order.restaurant.name}. It should arrive in about ${order.eta_minutes} minutes.`;
   }
 
-  if (askedAbout(lastReply) && /^\W*(?:no+|nope|nah|nahi|nhi|na|not? (?:needed|required)|(?:it'?s |thats |that's )?(?:fine|ok|okay))\W*$/i.test(text)) return last ? show('OK.') : 'OK. What would you like?';
+  if ((askedAbout(lastReply) || askedAboutDiet(lastReply)) && NO_LEAVE_IN.test(text)) return last ? show('OK.') : 'OK. What would you like?';
 
-  // "Prawns + me = hospital" is no order for prawns. What else the message asks for still counts.
-  if (next.unsure.length && HARMED.test(text)) {
-    const bad = (d: Named) => next.unsure.some((a) => dishHasAllergen({ name: d.name, allergens: [] }, a));
+  // "Prawns + me = hospital" is no order for prawns: nothing with that food goes into the cart before the answer. What else the message asks for still counts.
+  if (next.unsure.length) {
+    const bad = (d: Named) => next.unsure.some((a) => dishHasAllergen({ name: d.name, allergens: [] }, a) || normalizeAllergens(d.words).includes(a));
     if (wanted.some(bad) || !wanted.length) {
       for (const all of [r.dishes, wanted]) all.splice(0, all.length, ...all.filter((d) => !bad(d)));
       if (!r.dishes.length) return '';
