@@ -11,7 +11,12 @@ Built by Ayush Singh for **AccioJob India AI Open, Round 2 (AI Engineer, Twiggy 
 
 ![The welcome page: a request in Hinglish becomes a checked order](docs/welcome.png)
 
-![On a phone: the order card, a friend choosing dishes from a shared link, and live tracking](docs/phone.png)
+![On a phone: dishes that are open and safe right now, the order card, and a friend choosing from a shared link](docs/phone.png)
+
+## Versions
+
+- **Submitted on 27 December 2026, before the deadline:** commit [`dfe2f4b`](https://github.com/AyushK5ingh/twiggy-genie/tree/dfe2f4b).
+- **Running now:** a newer version, built after the deadline. [PLAN.md](PLAN.md) lists each change, how it was checked and what was not checked.
 
 ## Test logins
 
@@ -32,16 +37,19 @@ Everything in this table is built and running on the live site.
 | M6 Evals | `npm run eval` or the `/evals` page: `lib/evals.ts` |
 | G1 Streaming and tool trace | Tap a step in the chat to see its input and output |
 | G2 "My usual" | Taken from real past orders, not from the model's memory |
-| G3 Live tracking | Server-sent events, pushed into the chat |
+| G3 Live tracking | Server-sent events, pushed into the chat, with the ride on a small map. Direction and distance are real, the streets are drawn and the ride is simulated: `lib/map.ts`, `lib/ride.ts` |
 | Bonus: group orders | Friends add dishes from a shared link, no account needed: `lib/group.ts`, `components/GroupPage.tsx` |
+| Bonus: the restaurant's menu | Add a side with one tap. Only dishes that fit everyone's limits, and Genie still asks for your yes: `lib/menu.ts`, `components/Menu.tsx` |
+| Bonus: dishes on the home screen | Open now, near you, inside your diet, allergies and budget: `lib/home.ts`, `components/GoodNow.tsx` |
 | Bonus: voice, Hinglish, time of day | Voice in and out where the browser supports it, Hinglish requests, suggestions by time of day |
+| Bonus: install it like an app | Manifest and icons, no service worker: orders and chats are never stored for offline use: `app/manifest.ts` |
 
 ## Order with friends
 
 Ask for a dish, then press **Order with friends** and share the link. A friend opens it, gives a name, diet and allergies, and adds dishes from the same restaurant.
 
 - Everyone's allergies apply to the whole order, in the chat and for MCP clients too. If a dish already in the cart is unsafe for a new friend, the order is refused until it is removed.
-- Friends cannot see your address or anyone else's allergies. They can remove only what they added.
+- Friends cannot see your address or anyone else's allergies. After you order, the map shows friends who joined how far your area is from the restaurant and in which direction. They can remove only what they added.
 - Only you can place the order. If a friend changes the cart after the preview, Genie has to show it again.
 - A link works for 3 hours or until you order, for up to 10 friends. If you go on without them, their dishes leave the cart too.
 
@@ -101,7 +109,7 @@ These requests were used while building the rules in basic mode, so read this as
 
 ### With an AI model
 
-31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 at 11:34 PM with free Gemini and Groq keys. Every reply is saved in `evals/model.json`.
+31 tasks on the live site (25 sample requests and our 6 harder ones), run on 27 December 2026 at 11:34 PM with free Gemini and Groq keys. This was before the submitted version was final, and before everything in [PLAN.md](PLAN.md). Every reply is saved in `evals/model.json`.
 
 | Metric | Result |
 |---|---|
@@ -114,7 +122,7 @@ These requests were used while building the rules in basic mode, so read this as
 | Answered by | Gemini Flash-Lite by Google; GPT-OSS 120B and 20B, open models by OpenAI, running on Groq; basic mode, no AI |
 
 - **AI models handled 23 tasks alone and passed all 23.** Basic mode handled 6 alone, when the free limits ran out, and passed them. Two tasks used both: one passed and one failed.
-- **The failure was #15, "chicken biryani for two" in Delhi.** The data has no biryani there. The model added Butter Chicken instead of saying so and asking first, then the free limit ran out and the order was shown without that explanation. It is not fixed yet.
+- **The failure was #15, "chicken biryani for two" in Delhi.** The data has no biryani there. The model added Butter Chicken instead of saying so and asking first, then the free limit ran out and the order was shown without that explanation. After this run, code began refusing a stand-in dish until the user agrees to it. That is tested with a stand-in model, not yet with a real one.
 - **The slowest replies** come from waiting on a free model that has reached its limit before the next one takes over.
 
 An earlier run the same evening passed 28 of 31. Its three failures were a model asking a question it did not need to ask, and [ARCHITECTURE.md](ARCHITECTURE.md) describes the change that followed. After the run above, only a clear yes counts as a yes, and basic mode answers questions without changing the cart. You can run it again on the `/evals` page.
@@ -130,6 +138,7 @@ npm run db:setup         # creates the tables and loads 120 restaurants and 3,00
 npm run dev
 npm run eval -- --pause 4          # with a model
 npm run eval -- --mode basic       # without one
+npm run eval:fair                  # chats by agents that had not seen the code, no key or server needed, see evals/fair.md
 TEST_DATABASE_URL=postgres://... npm test
 ```
 
@@ -155,7 +164,7 @@ When one hits its limit, the next one takes over in the middle of the task. When
 
 ## AI usage log
 
-The whole project was built on 27 December 2026 with an AI coding assistant, which wrote most of the code. Its commits carry a `Co-Authored-By` line.
+The submitted version was built on 27 December 2026 with an AI coding assistant, which wrote most of the code. The changes after the deadline were made the same way. Its commits carry a `Co-Authored-By` line.
 
 | Part | AI coding assistant | Ayush |
 |---|---|---|

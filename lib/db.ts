@@ -82,11 +82,21 @@ create table if not exists group_picks (
   primary key (member_id, dish_id));
 `;
 
+const CART_LIMITS = `alter table carts add column if not exists stated jsonb not null default '{}'; alter table carts add column if not exists stops text[] not null default '{}'`;
+// Where the order goes, saved once, so that a later change in the profile does not move the map of an order that is on its way.
+const ORDER_HOME = 'alter table orders add column if not exists home jsonb';
+
 async function migrateAndSeed(sql: Sql) {
   await seed(sql);
-  const [{ ok }] = await sql`select to_regclass('public.group_picks') is not null as ok`;
-  if (!ok) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(727001)`; await tx.unsafe(GROUP_TABLES); });
+  const [{ groups, columns }] = await sql`select to_regclass('public.group_picks') is not null as groups,
+    (select count(*)::int from information_schema.columns where table_schema = 'public' and (table_name, column_name) in (('carts', 'stated'), ('carts', 'stops'), ('orders', 'home'))) as columns`;
+  if (groups && columns === 3) return;
+  await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(727001)`; await tx.unsafe(GROUP_TABLES); await tx.unsafe(CART_LIMITS); await tx.unsafe(ORDER_HOME); });
 }
+
+/** The allergies of every friend in the host's open group, without names. Used wherever a user is loaded. */
+export const GROUP_ALLERGENS = `coalesce((select jsonb_agg(distinct a) from groups g join group_members m on m.code = g.code, jsonb_array_elements_text(m.allergens) a
+  where g.user_id = u.id and not g.closed), '[]'::jsonb)`;
 
 async function seed(sql: Sql) {
   const [{ ok }] = await sql`select to_regclass('public.rate_limits') is not null as ok`;
@@ -119,5 +129,6 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
       count = case when rate_limits.resets_at < now() then 1 else rate_limits.count + 1 end,
       resets_at = case when rate_limits.resets_at < now() then excluded.resets_at else rate_limits.resets_at end
     returning count, greatest(1, extract(epoch from resets_at - now()))::int as wait`;
-  if (row.count > limit) throw new AppError('RATE_LIMITED', `Too many requests. Try again in ${row.wait} seconds.`, 429, { retry_after_seconds: row.wait });
+  const wait = row.wait > 90 ? `${Math.ceil(row.wait / 60)} minutes` : `${row.wait} seconds`;
+  if (row.count > limit) throw new AppError('RATE_LIMITED', `Too many requests. Try again in ${wait}.`, 429, { retry_after_seconds: row.wait });
 }

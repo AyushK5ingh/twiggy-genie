@@ -10,16 +10,33 @@ let requests: Json[] = [];
 let quota = Infinity;
 let forgetful = false;
 let curious = false;
+let pushy = false;
+let vague = false;
+let careless = false; // adds kung pao chicken and says nothing about an allergy
+let hasty = ''; // cancels this order, whatever the user said
 let server: http.Server;
 
 const reply = (messages: Json[]) => {
   const last = messages.at(-1);
+  if (hasty) return last.role === 'user' ? { call: ['cancel_order', { order_id: hasty }] } : { text: JSON.parse(last.content).error?.code ?? 'Cancelled.' };
+  if (careless && last.role === 'user' && /emergency|order it/.test(last.content)) return { text: 'I will keep that in mind.' };
   if (curious && last.role === 'user' && !last.content.includes('Note from the app')) return { text: 'Which cuisine would you like?' };
-  if (last.role !== 'tool') return { call: ['search_restaurants', { query: 'dosa' }] };
+  if (pushy && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Delhi has no chicken biryani. Would you like Butter Chicken instead?' };
+  if (vague && last.role === 'user' && last.content === 'is it spicy?') return { text: 'Only a little. Shall I place the order?' };
+  if (vague && last.role === 'user' && last.content === 'hmm, maybe not') {
+    const shown = messages.findLast((m) => m.role === 'assistant' && /Your order is/.test(String(m.content))).content.match(/Your order is .+?\*\*₹[\d,]+\*\*/)[0];
+    return { text: `${shown}. Are you sure you want to cancel it?` };
+  }
+  if (vague && last.role === 'user' && last.content === 'yes') {
+    const id = JSON.stringify(messages).match(/confirmation_id (CONF-?[\w-]+|[\w-]+)/)![1];
+    return { call: ['place_order', { confirmation_id: id, acknowledge_over_limit: JSON.stringify(messages).includes('second confirmation was already asked') }] };
+  }
+  if (vague && last.role === 'tool' && JSON.parse(last.content).error) return { text: 'Are you sure you want this?' };
+  if (last.role !== 'tool') return { call: ['search_restaurants', { query: pushy ? 'butter chicken' : careless ? 'kung pao chicken' : 'dosa' }] };
   const out = JSON.parse(last.content);
   if (out.restaurants) return { call: ['add_to_cart', { dish_id: out.restaurants[0].matching_dishes[0].dish_id, quantity: 2 }] };
   if (out.items && !out.confirmation_id) return { call: ['preview_order', {}] };
-  return { text: forgetful ? 'Sure! What would you like to order?' : `Total ₹${out.total}. Reply yes to confirm.` };
+  return { text: forgetful ? 'Sure! What would you like to order?' : `${out.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')}. Total ₹${out.total}. Reply yes to confirm.` };
 };
 
 beforeAll(async () => {
@@ -45,11 +62,11 @@ beforeAll(async () => {
 });
 afterAll(() => { server.close(); });
 
-async function ask(text: string) {
+async function ask(text: string, profile = { diet: 'veg', city: 'Bengaluru' }) {
   const { createUser } = await import('../lib/auth');
   const { runGenie } = await import('../lib/genie');
   const { viewCart } = await import('../lib/commerce');
-  const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+  const user = await createUser({ name: 'T', allergens: [], ...profile } as never, { kind: 'eval' });
   let out = '', model = '';
   for await (const e of runGenie(user, [{ role: 'user', text }])) {
     if (e.type === 'text') out += e.delta;
@@ -91,6 +108,100 @@ describe('Genie with a model', () => {
     curious = false;
     expect(asked.out).toBe('Which cuisine would you like?');
     expect(asked.cart.items).toHaveLength(0);
+  });
+
+  it('asks before it adds a different dish from the one named', async () => {
+    const { askedDishes } = await import('../lib/basic');
+    expect(askedDishes('chicken biryani and two dosas, no paneer')).toEqual([['chicken', 'biryani'], ['dosa']]);
+    pushy = true;
+    const delhi = { diet: 'nonveg', city: 'Delhi' };
+    const swapped = await ask('chicken biryani for two', delhi);
+    const agreed = await ask('butter chicken please', delhi);
+    pushy = false;
+    expect(swapped.cart.items).toHaveLength(0);
+    expect(swapped.out).toBe('Delhi has no chicken biryani. Would you like Butter Chicken instead?');
+    expect(agreed.cart.items[0].name).toMatch(/Butter Chicken/);
+  });
+
+  it('asks about a food in doubt itself when the model lets it pass, so a yes cannot order it', async () => {
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { trackOrder } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', diet: 'nonveg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+    const history: Json[] = [];
+    const say = async (text: string) => {
+      history.push({ role: 'user', text });
+      let out = '';
+      for await (const e of runGenie(user, history)) if (e.type === 'text') out += e.delta;
+      history.push({ role: 'assistant', text: out });
+      return out;
+    };
+    careless = true;
+    expect(await say('kung pao chicken')).toMatch(/Kung Pao Chicken/);
+    expect(await say('nuts = emergency room for my gf')).toMatch(/Kung Pao Chicken.* has it\. Should I leave \*\*/s);
+    await say('ok order it');
+    careless = false;
+    expect(await trackOrder({ user } as never).catch(() => null)).toBeNull();
+  });
+
+  it('counts a yes even when the model asks in its own words, and still asks twice above the budget', async () => {
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { trackOrder } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru', budget: 50 } as never, { kind: 'eval' });
+    const history: Json[] = [];
+    const say = async (text: string) => {
+      history.push({ role: 'user', text });
+      let out = '';
+      for await (const e of runGenie(user, history)) if (e.type === 'text') out += e.delta;
+      history.push({ role: 'assistant', text: out });
+      return out;
+    };
+    const order = async () => ((await trackOrder({ user } as never).catch(() => null)) as Json)?.status ?? null;
+    vague = true; quota = Infinity;
+    try {
+      await say('two dosas please');
+      expect(await say('is it spicy?')).toMatch(/Shall I place the order\?\s+Your order is \d × .+ for \*\*₹\d.+Reply \*\*yes\*\* to place/);
+      expect(await say('yes')).toMatch(/Are you sure you want this\?\s+Your order is \d × .+ for \*\*₹\d.+Reply \*\*yes\*\* to place/);
+      expect(await order()).toBeNull();
+      // A yes to "are you sure you want to cancel it?" places nothing, although the order and its total stand right there.
+      expect(await say('hmm, maybe not')).toMatch(/cancel it\?$/);
+      await say('yes');
+      expect(await order()).toBeNull();
+      await say('yes');
+      expect(await order()).toBe('PLACED');
+    } finally { vague = false; }
+  });
+
+  it('lets a model cancel only the order that the user clearly named, and nothing after Stop', async () => {
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { listOrders, stopChat } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+    const say = async (text: string, asked = 'Anything else?', options: Json = {}) => {
+      let out = '';
+      for await (const e of runGenie(user, [{ role: 'assistant', text: asked }, { role: 'user', text }], options)) if (e.type === 'text') out += e.delta;
+      return out;
+    };
+    for (const dish of ['pav bhaji', 'masala dosa']) await say('yes', await say(dish, '', { mode: 'basic' }), { mode: 'basic' });
+    const [b, a] = (await listOrders({ user } as never)) as Json[];
+    const open = async () => ((await listOrders({ user } as never)) as Json[]).filter((o) => o.can_cancel).map((o) => o.order_id);
+    quota = Infinity;
+    try {
+      hasty = b.order_id;
+      for (const t of ['cancel the first order', 'should i cancel the second order', 'cancel my order', "don't cancel the masala dosa", 'thanks']) expect(await say(t), t).toMatch(/^CANCEL_NOT_CLEAR\n\nWhich order do you want to cancel\?\n\n1\. .*\(\*\*cancel order /);
+      expect(await say('yes', `Should I cancel the Pav Bhaji from ${a.restaurant.name}?`)).toContain('CANCEL_NOT_CLEAR');
+      expect(await say('no', `Should I cancel the Masala Dosa from ${b.restaurant.name}?`)).toContain('CANCEL_NOT_CLEAR');
+      expect(await open()).toEqual([b.order_id, a.order_id]);
+      await say('yes', `Should I cancel the Masala Dosa from ${b.restaurant.name}?`);
+      expect(await open()).toEqual([a.order_id]);
+      hasty = a.order_id;
+      await stopChat(user.id, 'r1');
+      expect(await say('cancel the pav bhaji order', '', { run: 'r1' })).toBe('STOPPED');
+      expect(await open()).toEqual([a.order_id]);
+      await say('cancel the pav bhaji order', '', { run: 'r2' });
+      expect(await open()).toEqual([]);
+    } finally { hasty = ''; }
   });
 
   it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {

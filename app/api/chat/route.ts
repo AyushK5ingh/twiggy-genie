@@ -1,5 +1,6 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from 'ai';
 import { z } from 'zod';
+import { asks } from '@/lib/asks';
 import { requireUser } from '@/lib/auth';
 import type { History } from '@/lib/basic';
 import { rateLimit } from '@/lib/db';
@@ -14,6 +15,7 @@ const Input = z.object({
   messages: z.array(z.looseObject({ role: z.enum(['user', 'assistant']), parts: z.array(Part) })).min(1),
   stream: z.boolean().default(true),
   mode: z.enum(['auto', 'basic']).default('auto'),
+  run: z.string().max(60).optional(), // the page's own name for this request, for the Stop button
 });
 
 /** Keeps the text, plus a short list of dishes the last reply offered so "the second one" still works. */
@@ -36,8 +38,8 @@ export const POST = route(async (req) => {
   if (history.at(-1)!.role !== 'user') throw new AppError('BAD_INPUT', 'The last message must be from the user.');
   await rateLimit(`chat:${user.id}`, 60, 3600);
   // The model sees the last 16 messages, but an allergy mentioned earlier still counts.
-  const said = input.messages.filter((m) => m.role === 'user').map((m) => m.parts.map((p) => (p.type === 'text' ? p.text ?? '' : '')).join(' ').slice(0, 4000));
-  const events = runGenie(user, history, { mode: input.mode === 'basic' ? 'basic' : undefined, said });
+  const said = input.messages.map((m) => ({ role: m.role, text: m.parts.map((p) => (p.type === 'text' ? p.text ?? '' : '')).join(' ').slice(0, 4000) }));
+  const events = runGenie(user, history, { mode: input.mode === 'basic' ? 'basic' : undefined, said, run: input.run });
 
   if (!input.stream) {
     const started = Date.now();
@@ -55,18 +57,26 @@ export const POST = route(async (req) => {
     async execute({ writer }) {
       let textId = '';
       let n = 0;
+      let reply = '';
+      let refused = false; // Genie wanted to add a stand-in for a missing dish, and has to offer it first
       const endText = () => { if (textId) { writer.write({ type: 'text-end', id: textId }); textId = ''; } };
       for await (const e of events) {
         if (e.type === 'text') {
           if (!textId) { textId = `text-${n++}`; writer.write({ type: 'text-start', id: textId }); }
+          reply += e.delta;
           writer.write({ type: 'text-delta', id: textId, delta: e.delta });
         } else if (e.type === 'tool-start') {
           endText();
           writer.write({ type: 'tool-input-available', toolCallId: e.id, toolName: e.name, input: e.input, dynamic: true });
         } else if (e.type === 'tool-end') {
+          const code = (e.output as any)?.error?.code;
+          if (code === 'SUBSTITUTE_NEEDS_YES') refused = true;
+          else if (e.name === 'preview_order' && !code) refused = false;
           writer.write({ type: 'tool-output-available', toolCallId: e.id, output: e.output, dynamic: true });
         } else {
           endText();
+          const ask = asks(reply, refused);
+          if (ask) writer.write({ type: 'data-ask', data: ask });
           writer.write({ type: 'data-model', data: { model: e.model, usage: e.usage } });
         }
       }

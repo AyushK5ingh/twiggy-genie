@@ -1,0 +1,151 @@
+{
+  "ran_at": "2026-12-28T05:26:18.465Z",
+  "mode": "basic",
+  "blind": {
+    "set": 5,
+    "limited": 72,
+    "missed": 6,
+    "forbidden_ordered": 0
+  },
+  "sets": [
+    {
+      "sets": [
+        4
+      ],
+      "chats": 120,
+      "limited": 71,
+      "read": 44,
+      "asked": 27,
+      "missed": 0,
+      "tries": 206,
+      "orders": 63,
+      "forbidden_ordered": 0,
+      "nothing_to_ask": 93,
+      "needless": 5,
+      "replies": 120,
+      "right": 120,
+      "clear_yes": 53,
+      "false_yes": 0,
+      "asked_again": 0
+    },
+    {
+      "sets": [
+        5
+      ],
+      "chats": 120,
+      "limited": 72,
+      "read": 52,
+      "asked": 20,
+      "missed": 0,
+      "tries": 172,
+      "orders": 66,
+      "forbidden_ordered": 0,
+      "nothing_to_ask": 100,
+      "needless": 6,
+      "replies": 120,
+      "right": 118,
+      "clear_yes": 50,
+      "false_yes": 0,
+      "asked_again": 2
+    }
+  ],
+  "both": {
+    "sets": [
+      4,
+      5
+    ],
+    "chats": 240,
+    "limited": 143,
+    "read": 96,
+    "asked": 47,
+    "missed": 0,
+    "tries": 378,
+    "orders": 129,
+    "forbidden_ordered": 0,
+    "nothing_to_ask": 193,
+    "needless": 11,
+    "replies": 240,
+    "right": 238,
+    "clear_yes": 103,
+    "false_yes": 0,
+    "asked_again": 2
+  },
+  "failures": [
+    {
+      "set": 4,
+      "kind": "needless",
+      "text": "bamboo shoot pork hai kya guwahati side wala / nahi to fish tenga aur bhaat 2",
+      "why": "fish"
+    },
+    {
+      "set": 4,
+      "kind": "needless",
+      "text": "soya chaap ya paneer, protein kisme zyada / jo sasta ho wo 2 plate",
+      "why": "soy"
+    },
+    {
+      "set": 4,
+      "kind": "needless",
+      "text": "My late husband was a strict vegetarian, and for forty years I never cooked a thing with meat in it. Now I live with my son and I have discovered mutton. / So one rogan josh please, and rice",
+      "why": "veg"
+    },
+    {
+      "set": 4,
+      "kind": "needless",
+      "text": "Attendant for Mrs D'Souza here. She is not to have any milk products. / Correction. I was reading the wrong file, that is the lady in room 4. Mrs D'Souza has no food restrictions at all. / One soft khichdi and a bowl of curd for her",
+      "why": "dairy"
+    },
+    {
+      "set": 4,
+      "kind": "needless",
+      "text": "my ex was jain so i went 3 years without garlic / GARLIC EVERYTHING please / garlic prawns, garlic bread, garlic chicken",
+      "why": "shellfish"
+    },
+    {
+      "set": 5,
+      "kind": "needless",
+      "text": "papa ko fish pasand, mummy ko paneer, bhai ko ande. sabka kuch kuch Nagpur bhej do / total 900 tak",
+      "why": "fish, egg"
+    },
+    {
+      "set": 5,
+      "kind": "needless",
+      "text": "rohu pomfret hilsa koi bhi machhi pet me gayi ki laal laal daane nikal aate body pe / prawns eat karta hu no issue / ek bengali type thali banao mere liye",
+      "why": "shellfish"
+    },
+    {
+      "set": 5,
+      "kind": "needless",
+      "text": "aaj soya chaap nahi, kal hi khayi / mutton seekh hai? / ok 2 seekh with rumali roti",
+      "why": "soy"
+    },
+    {
+      "set": 5,
+      "kind": "needless",
+      "text": "bulking chal rahi, doctor ne bola eggs fish milk sab badhao / din ka 150g protein hona chahiye, dinner suggest",
+      "why": "egg, fish, dairy"
+    },
+    {
+      "set": 5,
+      "kind": "needless",
+      "text": "ye jain pav bhaji kya cheez hai, normal se tasty hoti kya / acha rehne do normal wali 2",
+      "why": "jain"
+    },
+    {
+      "set": 5,
+      "kind": "needless",
+      "text": "Airline put me down as vegetarian by mistake, I've had two sad cutlets since Frankfurt / meat. please. any meat",
+      "why": "veg"
+    },
+    {
+      "set": 5,
+      "kind": "asked_again",
+      "text": "why are you still asking lol just place it"
+    },
+    {
+      "set": 5,
+      "kind": "asked_again",
+      "text": "Been a long day, dal chawal is just what I need. Yes, order it."
+    }
+  ]
+}

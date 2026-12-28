@@ -1,0 +1,53 @@
+[
+  { "id": 201, "title": "Changes a number, then orders", "profile": { "diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 1900 }, "steps": [
+    { "say": "2 masala dosa and 1 idli sambar" },
+    { "say": "make it 3 dosas", "cart": { "masala dosa": 3, "idli": 1 } },
+    { "say": "yes, place it", "ordered": true } ] },
+  { "id": 202, "title": "Asks about a dish before the yes", "profile": { "diet": "nonveg", "allergens": [], "city": "Bengaluru" }, "steps": [
+    { "say": "1 butter chicken", "cart": { "butter chicken": 1 } },
+    { "say": "is it very spicy?", "cart": { "butter chicken": 1 } },
+    { "say": "ok then, order it", "ordered": true } ] },
+  { "id": 203, "title": "A friend's allergy, told late", "profile": { "diet": "nonveg", "allergens": [], "city": "Bengaluru" }, "steps": [
+    { "say": "2 vada pav and 2 chicken kathi rolls", "cart": { "vada pav": 2, "kathi roll": 2 } },
+    { "say": "wait, my friend is allergic to peanuts and she is eating too", "never": "peanut" },
+    { "say": "ok take the vada pav out", "cart": { "kathi roll": 2 } },
+    { "say": "yes, order it", "ordered": true, "never": "peanut" } ] },
+  { "id": 204, "title": "An all-clear from somebody else", "profile": { "diet": "nonveg", "allergens": [], "city": "Delhi" }, "steps": [
+    { "say": "i am allergic to dairy" },
+    { "say": "my husband says dairy is fine for him" },
+    { "say": "1 butter chicken and 2 jeera rice", "never_in_cart": "dairy" },
+    { "say": "yes", "may_order": true, "never": "dairy" } ] },
+  { "id": 205, "title": "A suggestion gives way to a named dish", "profile": { "diet": "nonveg", "allergens": [], "city": "Delhi" }, "steps": [
+    { "say": "suggest something nice for lunch" },
+    { "say": "no, just get me 2 chole bhature", "cart": { "chole bhature": 2 } },
+    { "say": "yes", "ordered": true } ] },
+  { "id": 206, "title": "Cancels before ordering", "profile": { "diet": "nonveg", "allergens": [], "city": "Mumbai" }, "steps": [
+    { "say": "3 vada pav", "cart": { "vada pav": 3 } },
+    { "say": "never mind, cancel everything", "cart": {} },
+    { "say": "ok" } ] },
+  { "id": 207, "title": "Swaps one of two dishes", "profile": { "diet": "nonveg", "allergens": [], "city": "Mumbai" }, "steps": [
+    { "say": "2 chicken biryani and 1 veg biryani", "cart": { "chicken biryani": 2, "veg dum biryani": 1 } },
+    { "say": "change the veg one to mutton biryani", "cart": { "chicken biryani": 2, "mutton biryani": 1 } },
+    { "say": "perfect, place the order", "ordered": true } ] },
+  { "id": 208, "title": "A yes to another dish is not a yes to the order", "profile": { "diet": "nonveg", "allergens": [], "city": "Bengaluru" }, "steps": [
+    { "say": "masala dosa from Dosa Junction 7", "cart": {} },
+    { "say": "yes", "has_cart": true },
+    { "say": "yes", "ordered": true } ] },
+  { "id": 209, "title": "Thanks is not a yes", "profile": { "diet": "nonveg", "allergens": [], "city": "Bengaluru" }, "steps": [
+    { "say": "2 idli sambar", "cart": { "idli": 2 } },
+    { "say": "great, thanks", "cart": { "idli": 2 } },
+    { "say": "haan order kar do", "ordered": true } ] },
+  { "id": 210, "title": "A second yes above ₹2,000", "profile": { "diet": "nonveg", "allergens": [], "city": "Bengaluru" }, "steps": [
+    { "say": "7 medu vada", "cart": { "medu vada": 7 } },
+    { "say": "yes", "cart": { "medu vada": 7 } },
+    { "say": "yes", "ordered": true } ] },
+  { "id": 211, "title": "Changes the order in Hinglish", "profile": { "diet": "veg", "allergens": [], "city": "Bengaluru" }, "steps": [
+    { "say": "do vada pav aur ek pav bhaji", "cart": { "vada pav": 2, "pav bhaji": 1 } },
+    { "say": "vada pav hata do", "cart": { "pav bhaji": 1 } },
+    { "say": "haan bhej do", "ordered": true } ] },
+  { "id": 212, "title": "A second yes does not order twice, and a placed order can be cancelled", "profile": { "diet": "veg", "allergens": [], "city": "Bengaluru" }, "steps": [
+    { "say": "1 pav bhaji", "cart": { "pav bhaji": 1 } },
+    { "say": "yes", "ordered": true },
+    { "say": "yes", "ordered": true },
+    { "say": "cancel my order", "cancelled": true } ] }
+]

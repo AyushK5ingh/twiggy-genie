@@ -1,8 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import { api, rupees, type Cart, type Group, type Order } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { portions, split } from '@/lib/split';
+import { api, rupees, type Group, type Order } from './api';
 import { Mark, Route } from './Route';
+import type { Basket } from './useCart';
+
+const owed = (shares: { name: string; amount: number }[]) => shares.map((s) => `${s.name} ${rupees(s.amount)}`).join(', ');
+
+export const Plus = () => <svg className="plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
 
 export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) => void }) {
   const [error, setError] = useState('');
@@ -12,51 +18,56 @@ export function Tracker({ order, onOrder }: { order: Order; onOrder: (o: Order) 
       <div className="row"><b>{order.restaurant.name}</b><span>{rupees(order.total)}</span></div>
       <p className="hint">{order.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')}</p>
       {order.status === 'CANCELLED' ? <p>Cancelled</p> : (
-        <Route status={order.status} />
+        <>{order.shares && <p>{owed(order.shares)}</p>}<Route status={order.status} /></>
       )}
       {moving && <p className="hint">About {order.minutes_left} min to {order.deliver_to}. This demo runs faster than real time.</p>}
-      {order.can_cancel && <button className="quiet" onClick={() => api<Order>(`/api/orders/${order.order_id}/cancel`, 'POST').then(onOrder).catch((e) => setError(e.message))}>Cancel order</button>}
+      {order.can_cancel && <button className="quiet" onClick={() => api<Order>(`/api/orders/${order.order_id}/cancel`, 'POST').then(onOrder).catch((e) => { setError(e.message); api<Order>(`/api/orders/${order.order_id}`).then(onOrder).catch(() => {}); })}>Cancel order</button>}
       {error && <p className="error" role="alert">{error}</p>}
     </article>
   );
 }
 
-export function SidePanel({ open, onClose, cart, setCart, orders, onOrder, group, onGroup }: {
-  open: boolean; onClose: () => void; cart: Cart | null; setCart: (c: Cart) => void; orders: Order[]; onOrder: (o: Order) => void; group: Group | null; onGroup: (open: boolean) => Promise<void>;
+export function SidePanel({ open, covers, onClose, onCheckout, onMenu, basket, orders, onOrder, group, onGroup }: {
+  open: boolean; covers: boolean; onClose: () => void; onCheckout: (byKey: boolean) => Promise<void>; onMenu: () => void; basket: Basket; orders: Order[]; onOrder: (o: Order) => void; group: Group | null; onGroup: (open: boolean) => Promise<void>;
 }) {
-  const by = (dish: string) => group?.items.find((i) => i.dish_id === dish)?.added_by.map((a) => a.name).join(', ');
-  const [error, setError] = useState('');
-  const change = (dish_id: string, quantity: number) => {
-    setError('');
-    api<Cart>('/api/cart', 'POST', { dish_id, quantity, mode: 'set' }).then(setCart).catch((e) => setError(e.message));
-  };
+  const { cart, change, error } = basket;
+  // A slow save must not let a second tap check out twice.
+  const [leaving, setLeaving] = useState(false);
+  const checkOut = async (byKey: boolean) => { if (leaving) return; setLeaving(true); await onCheckout(byKey); setLeaving(false); };
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (covers) back.current?.focus(); }, [covers]);
+  // Names and shares follow the quantities shown here, so they match the total while a tap is still being saved.
+  const items = basket.items.map((i) => ({ ...i, added_by: group?.items.find((g) => g.dish_id === i.dish_id)?.added_by ?? [] }));
+  const by = (i: (typeof items)[number]) => portions(i, '').filter((p) => p.id).map((p) => p.name).join(', ');
   return (
-    <aside id="side" className={open ? 'side open' : 'side'} aria-label="Cart and orders">
-      <button className="quiet close" onClick={onClose}>Back to chat</button>
+    <aside id="side" className={open ? 'side open' : 'side'} aria-label="Cart and orders" {...(covers && { role: 'dialog', 'aria-modal': true })}>
+      <button ref={back} className="quiet close" onClick={onClose}>Back to chat</button>
       <h2>Your cart</h2>
-      {!cart?.items.length ? <p className="hint">Nothing here yet. Tell Genie what you’d like.</p> : (
+      {!cart || !items.length ? <p className="hint">Nothing here yet. Tell Genie what you’d like.</p> : (
         <>
           <p className="from">{cart.restaurant?.name}{cart.eta_minutes ? ` · ${cart.eta_minutes} min` : ''}</p>
           <ul className="lines">
-            {cart.items.map((i) => (
+            {items.map((i) => (
               <li key={i.dish_id}>
                 <Mark type={i.veg_type} />
-                <span className="name">{i.name}<small>{rupees(i.line_total)}{by(i.dish_id) && ` · ${by(i.dish_id)}`}</small></span>
+                <span className="name">{i.name}<small>{rupees(i.line_total)}{by(i) && ` · ${by(i)}`}</small></span>
                 <span className="stepper">
-                  <button onClick={() => change(i.dish_id, i.quantity - 1)} aria-label={`One less ${i.name}`}>−</button>
+                  <button onClick={() => change(i.dish_id, -1)} aria-label={`One less ${i.name}`}>−</button>
                   <span aria-live="polite">{i.quantity}</span>
-                  <button onClick={() => change(i.dish_id, i.quantity + 1)} disabled={i.quantity >= 20} aria-label={`One more ${i.name}`}>+</button>
+                  <button onClick={() => change(i.dish_id, 1)} disabled={i.quantity >= 20} aria-label={`One more ${i.name}`}>+</button>
                 </span>
               </li>
             ))}
           </ul>
-          <div className="row total"><b>Total</b><b>{rupees(cart.total)}</b></div>
+          <button className="quiet more-dishes" onClick={onMenu}><Plus />Add more from {cart.restaurant?.name}</button>
+          <div className="row total"><b>Total</b><b>{rupees(items.reduce((s, i) => s + i.line_total, 0))}</b></div>
           {cart.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
-          <p className="hint">To order, ask Genie to check out.</p>
-          <Friends group={group} onGroup={onGroup} />
+          <button className="primary" onClick={(e) => checkOut(e.detail === 0)} aria-disabled={leaving}>{leaving ? 'One moment…' : 'Check out'}</button>
+          <p className="hint">Genie shows you the final order and waits for your yes.</p>
+          <Friends group={group && { ...group, items }} onGroup={onGroup} />
         </>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert">{error.message}</p>}
       {orders.length > 0 && <><h2>Orders</h2>{orders.slice(0, 4).map((o) => <Tracker key={o.order_id} order={o} onOrder={onOrder} />)}</>}
     </aside>
   );
@@ -76,6 +87,7 @@ export function Friends({ group, onGroup }: { group: Group | null; onGroup: (ope
   return (
     <section className="friends">
       <b>{group.friends.length ? `With ${group.friends.join(', ')}` : 'Waiting for friends to join'}</b>
+      {group.friends.length > 0 && <p>{owed(split(group.items, 'You'))}</p>}
       <p className="hint">They add dishes from this restaurant. Everyone’s allergies apply to the whole order.</p>
       <div className="ideas"><button className="yes" onClick={share}>Share the link</button><button onClick={() => onGroup(false).catch((e) => setNote(e.message))}>{group.friends.length ? 'Order without friends' : 'Stop'}</button></div>
       {note && <p className="hint" role="status">{note}</p>}
