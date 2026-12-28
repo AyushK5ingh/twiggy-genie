@@ -78,6 +78,7 @@ code { font: .85em ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anyw
 .user .bubble { background: #1d6343; border-color: #1d6343; color: #fff; border-radius: var(--radius); border-bottom-right-radius: 4px; }
 .step { font-size: .86rem; color: var(--soft); max-width: 100%; }
 .step summary { cursor: pointer; display: flex; align-items: center; gap: .5rem; min-height: 28px; list-style: none; flex-wrap: wrap; }
+.steps .more { margin-left: auto; text-decoration: underline; text-underline-offset: 3px; } .steps .step { padding-left: 1rem; } .steps { width: 100%; }
 .step summary::-webkit-details-marker { display: none; }
 .step small { color: var(--ink); font-size: inherit; }
 .step pre { font: .76rem/1.45 ui-monospace, Menlo, Consolas, monospace; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: .6rem; margin: .3rem 0; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

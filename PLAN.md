@@ -56,6 +56,8 @@ The version submitted on 27 December is commit `dfe2f4b`. Everything below was b
 - [x] **Two more independent checks, and fixes for what they found.** One more release review and one check of the home screen found nothing that lifts an allergy or a diet, but 22 other things. The worst: a second tap on a dish card landed on the Yes that had just appeared in the same place and placed the order, and on a phone a second tap on "Check out" left the site.
   Now a Yes can be tapped one second after it appears. A dish is chosen by restaurant, size and price, because one restaurant can sell the same name at three prices. "Cancel the first order" cancels that one, and "cancel my order" asks which one when there are two. After Stop, a refresh or a lost answer, the page looks again and shows what is really in the cart or on its way.
   Verified: 289 tests, 46 of 46 basic evals, 12 of 12 conversations, all browser walkthroughs, and a new one that replays the findings, such as ten double taps on cards at two screen sizes and gaps of 150 to 900 ms (no order). Not verified: with a real AI model, or on a real phone.
+- [x] **Fold the steps above a reply into one line.** Four technical lines pushed the order down. Now one line says what matters most, such as "Checked the menus: 15 safe dishes", and a tap opens every step with its input and output.
+  Verified: all browser walkthroughs, and looked at on a phone and a laptop screen. At 360 × 740 the order, its total and the Yes are visible without scrolling.
 
 ## Open, best first
 
@@ -63,5 +65,4 @@ The version submitted on 27 December is commit `dfe2f4b`. Everything below was b
 - [ ] **Live tracking on a small map.** A drawn map with the restaurant, the home area and the rider between them, moved by the same order stages. It must say that the ride is simulated. (value 4 of 5, effort 2 of 5)
 - [ ] **Install it like an app.** A manifest, icons and a start page that works offline with a plain message. (value 3 of 5, effort 1 of 5)
 - [ ] **Order again in one tap.** Past orders with their date and total, and a button that checks today's price, opening and the user's limits before it fills the cart. (value 3 of 5, effort 2 of 5)
-- [ ] **Fold the steps above a reply into one line.** Four technical lines push the order down on a phone. One line, "Checked 15 safe dishes", could open to show the rest. (value 3 of 5, effort 2 of 5)
 - [ ] **Show on the site which model answers when the first one is out of quota.** The label exists per reply. The /evals page could say that Groq or basic mode took over, and why. (value 2 of 5, effort 2 of 5)

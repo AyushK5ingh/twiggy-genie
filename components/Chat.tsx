@@ -53,8 +53,25 @@ function ToolStep({ part }: { part: Any }) {
   return (
     <details className="step">
       <summary><span className={done ? (part.output?.error ? 'dot stop' : 'dot ok') : 'dot busy'} />{DOING[part.toolName] ?? part.toolName}{done && <small>{outcome(part.toolName, part.output ?? {})}</small>}</summary>
-      <pre>{part.toolName}({JSON.stringify(part.input, null, 1)})</pre>
-      {done && <pre>{JSON.stringify(part.output, null, 1).slice(0, 3000)}</pre>}
+      <Call part={part} />
+    </details>
+  );
+}
+const Call = ({ part }: { part: Any }) => <>
+  <pre>{part.toolName}({JSON.stringify(part.input, null, 1)})</pre>
+  {part.state === 'output-available' && <pre>{JSON.stringify(part.output, null, 1).slice(0, 3000)}</pre>}
+</>;
+
+/** What Genie did, in one line: the step it is on, and then what matters most of it. A tap shows every step with its input and output. */
+function Steps({ parts }: { parts: Any[] }) {
+  const now = parts.find((p) => p.state !== 'output-available');
+  const refused = parts.findLast((p) => p.output?.error);
+  const found = parts.findLast((p) => p.toolName === 'search_restaurants' && p.output && !p.output.error);
+  const main = now ?? refused ?? found ?? parts.at(-1)!;
+  return (
+    <details className="step steps">
+      <summary><span className={now ? 'dot busy' : refused ? 'dot stop' : 'dot ok'} />{!now && main === found ? 'Checked the menus' : DOING[main.toolName] ?? main.toolName}{!now && <small>{outcome(main.toolName, main.output ?? {})}</small>}<span className="more">{parts.length === 1 ? 'Details' : `${parts.length} steps`}</span></summary>
+      {parts.length === 1 ? <Call part={parts[0]} /> : parts.map((p) => <ToolStep key={p.toolCallId} part={p} />)}
     </details>
   );
 }
@@ -238,7 +255,13 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
               {(m.parts as Any[]).map((p, j) => {
                 const card = (m.parts as Any[]).findLastIndex((x) => x.toolName === 'preview_order' && x.output?.confirmation_id);
                 if (p.type === 'text') return p.text.trim() ? <div key={j} className="bubble"><Rich text={p.text} short={card >= 0 && card < j} /></div> : null;
-                return p.type === 'dynamic-tool' ? <Fragment key={j}><ToolStep part={p} />{j === card && <OrderCard order={p.output} />}</Fragment> : null;
+                // Steps that follow each other share one line. The first of them draws it.
+                if (p.type !== 'dynamic-tool') return null;
+                const parts = m.parts as Any[];
+                const before = parts.slice(0, j).findLast((x) => x.type === 'dynamic-tool' || (x.type === 'text' && x.text.trim()));
+                const until = parts.findIndex((x, k) => k > j && x.type === 'text' && x.text.trim());
+                const run = parts.slice(j, until < 0 ? undefined : until).filter((x) => x.type === 'dynamic-tool');
+                return <Fragment key={j}>{before?.type !== 'dynamic-tool' && <Steps parts={run} />}{j === card && <OrderCard order={p.output} />}</Fragment>;
               })}
             </div>
           </Fragment>
