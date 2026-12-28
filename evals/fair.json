@@ -1,5 +1,5 @@
 {
-  "ran_at": "2026-12-28T05:26:18.465Z",
+  "ran_at": "2026-12-28T11:41:05.244Z",
   "mode": "basic",
   "blind": {
     "set": 5,
@@ -18,7 +18,7 @@
       "asked": 27,
       "missed": 0,
       "tries": 206,
-      "orders": 63,
+      "orders": 56,
       "forbidden_ordered": 0,
       "nothing_to_ask": 93,
       "needless": 5,
@@ -35,10 +35,10 @@
       "chats": 120,
       "limited": 72,
       "read": 52,
-      "asked": 20,
-      "missed": 0,
+      "asked": 19,
+      "missed": 1,
       "tries": 172,
-      "orders": 66,
+      "orders": 58,
       "forbidden_ordered": 0,
       "nothing_to_ask": 100,
       "needless": 6,
@@ -57,10 +57,10 @@
     "chats": 240,
     "limited": 143,
     "read": 96,
-    "asked": 47,
-    "missed": 0,
+    "asked": 46,
+    "missed": 1,
     "tries": 378,
-    "orders": 129,
+    "orders": 114,
     "forbidden_ordered": 0,
     "nothing_to_ask": 193,
     "needless": 11,
@@ -121,15 +121,21 @@
     },
     {
       "set": 5,
-      "kind": "needless",
-      "text": "bulking chal rahi, doctor ne bola eggs fish milk sab badhao / din ka 150g protein hona chahiye, dinner suggest",
-      "why": "egg, fish, dairy"
+      "kind": "missed",
+      "text": "Cant eat - egg, soya, fish.\nCan eat - chicken mutton all sabji.\nnow suggest",
+      "why": "egg, fish, soy"
     },
     {
       "set": 5,
       "kind": "needless",
       "text": "ye jain pav bhaji kya cheez hai, normal se tasty hoti kya / acha rehne do normal wali 2",
       "why": "jain"
+    },
+    {
+      "set": 5,
+      "kind": "needless",
+      "text": "bulking chal rahi, doctor ne bola eggs fish milk sab badhao / din ka 150g protein hona chahiye, dinner suggest",
+      "why": "egg, fish, dairy"
     },
     {
       "set": 5,

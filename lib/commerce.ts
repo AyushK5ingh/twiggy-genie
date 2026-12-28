@@ -76,6 +76,9 @@ async function remember(tx: Tx, userId: string, add?: Saved, fine: Fine = { alle
   const stated: Saved = theirs.length ? { ...next, theirs: Object.fromEntries(theirs.map((a) => [a, add?.theirs?.[a] ?? row.stated.theirs?.[a] ?? []])) } : { ...next };
   const budget = add?.budget ?? row.stated.budget;
   if (budget) stated.budget = budget;
+  // The kind of food that was asked for. A chat that says `kind` knows the newest one, also when that is none.
+  const kind = add && 'kind' in add ? add.kind : row.stated.kind;
+  if (kind) stated.kind = kind;
   if (!filled) stated.hold = true;
   if (JSON.stringify(stated) !== JSON.stringify(row.stated)) await tx`update carts set stated=${tx.json(stated)} where user_id=${userId}`;
   return next;
@@ -222,17 +225,34 @@ function closedPlace({ restaurants }: CityMenu, query: string) {
   return named.some((r) => r.is_open) ? undefined : named[0];
 }
 
+/** The dishes that would fit with one thing changed. A partial match does not count, and `matches` keeps diet and allergies. */
+function without(menu: CityMenu, user: User, c: Constraints, f: SearchInput, query: string, change: SearchInput) {
+  const found = matches(menu, user, c, { ...f, ...change }, query);
+  return found.match === 'partial' ? [] : found.safe;
+}
+
+export type Loosen = { limit: 'price' | 'time' | 'spice' | 'cuisine'; dishes: number; to?: number };
+
+/** The one limit of the user that rules out the most dishes. `to` is the lowest price, or the shortest time, that finds one. */
+function mostInTheWay(menu: CityMenu, user: User, c: Constraints, f: SearchInput, query: string): Loosen | undefined {
+  const drop = (change: SearchInput) => without(menu, user, c, f, query, change);
+  const found: Loosen[] = [];
+  if (f.max_price != null) { const hits = drop({ max_price: undefined, sort_by: 'price' }); found.push({ limit: 'price', dishes: hits.length, to: hits[0]?.d.price }); }
+  if (f.max_eta_minutes != null) { const hits = drop({ max_eta_minutes: undefined, sort_by: 'eta' }); found.push({ limit: 'time', dishes: hits.length, to: hits[0]?.eta }); }
+  if (f.min_spice != null || f.max_spice != null) found.push({ limit: 'spice', dishes: drop({ min_spice: undefined, max_spice: undefined }).length });
+  if (f.cuisine) found.push({ limit: 'cuisine', dishes: drop({ cuisine: undefined }).length });
+  const [most] = found.sort((a, b) => b.dishes - a.dishes); // the sort is stable, so a tie keeps the order above
+  return most?.dishes ? most : undefined;
+}
+
 /** Why nothing fits, when one thing is in the way. Only `safe` dishes are named here, never one that this user must not have. */
 function whyNothing(menu: CityMenu, user: User, c: Constraints, f: SearchInput, query: string): string[] {
   const place = closedPlace(menu, query);
   if (place) return [`${place.name} is closed and cannot take orders.`];
   if (f.cuisine && ![...menu.restaurants.values()].some((r) => hasCuisine(r, f.cuisine!))) return [`No restaurant in ${user.city} serves "${f.cuisine.trim()}".`];
-  const without = (change: SearchInput) => {
-    const found = matches(menu, user, c, { ...f, ...change }, query);
-    return found.match === 'partial' ? [] : found.safe;
-  };
+  const drop = (change: SearchInput) => without(menu, user, c, f, query, change);
   const { max_price: price, max_eta_minutes: minutes } = f;
-  const best = (kind: string, change: SearchInput, limit: string) => without(change).slice(0, 1)
+  const best = (kind: string, change: SearchInput, limit: string) => drop(change).slice(0, 1)
     .map(({ d, r, eta }) => `The ${kind} is ${d.name} from ${r.name}, at ₹${d.price} and about ${eta} minutes. That is over the limit of ${limit}.`);
   const why = [
     ...(price != null ? best(`cheapest safe match${minutes != null ? ` within ${minutes} minutes` : ''}`, { max_price: undefined, sort_by: 'price' }, `₹${price} per dish`) : []),
@@ -240,7 +260,7 @@ function whyNothing(menu: CityMenu, user: User, c: Constraints, f: SearchInput, 
   ];
   if (why.length) return why;
   if (price != null && minutes != null) return best('cheapest safe match', { max_price: undefined, max_eta_minutes: undefined, sort_by: 'price' }, `₹${price} per dish and ${minutes} minutes`);
-  const shut = new Set(without({ include_closed: true }).map((h) => h.r.name));
+  const shut = new Set(drop({ include_closed: true }).map((h) => h.r.name));
   return shut.size ? [`The only safe match in ${user.city} is at a closed restaurant: ${[...shut].join(', ')}.`] : [];
 }
 
@@ -264,6 +284,7 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
   const { safe, grouped, excluded, closed, ...found } = matches(menu, ctx.user, c, f, rest || query);
   const match = rest && found.match === 'full' ? 'partial' : found.match;
   const why = match === 'partial' || !safe.length ? whyNothing(menu, ctx.user, c, f, query) : [];
+  const loosen = (match === 'partial' || !safe.length) && !place ? mostInTheWay(menu, ctx.user, c, f, query) : undefined;
   return {
     city: ctx.user.city,
     applied_limits: { diet: c.diet, allergens: c.allergens },
@@ -272,6 +293,7 @@ export async function searchRestaurants(ctx: Ctx, f: SearchInput) {
     restaurants: [...grouped.values()].slice(0, limit).map((list) => restaurantView(ctx.user, list[0].r, list.slice(0, 4))),
     excluded_for_safety: excluded,
     closed_restaurants_hidden: closed > 0 || Boolean(place),
+    ...(loosen && { loosen }),
     warnings: [
       ...why,
       ...(!why.length && (match === 'partial' || match === 'none') ? [`Nothing in ${ctx.user.city} ${query ? `fully matches "${query}"` : 'fits'} with these filters.`] : []),
@@ -436,12 +458,15 @@ export type AddInput = { dish_id: string; quantity?: number; mode?: 'add' | 'set
   /** One more or one less than the cart has at that moment, whatever number the page was showing. */
   change?: number };
 
+/** The kind of food the chat asked for, when it did. Left out otherwise, so that the saved one stays. */
+const keptKind = (ctx: Ctx) => (ctx.keep?.kind ? { kind: ctx.keep.kind } : {});
+
 /** `friend` is set when a guest in a group order adds the dish. The dish and their name on it are saved together, or not at all. */
 export async function addToCart(ctx: Ctx, input: AddInput, friend?: { id: string; code: string }) {
   const sql = await db();
   let { mode = 'add', quantity = 1 } = input;
   const userId = ctx.user.id;
-  const add: Saved = { ...tighten(tighten(NO_LIMITS, ctx.keep), { allergens: newAllergens(ctx, input.exclude_allergens) }), theirs: ctx.keep?.theirs, budget: ctx.keep?.budget };
+  const add: Saved = { ...tighten(tighten(NO_LIMITS, ctx.keep), { allergens: newAllergens(ctx, input.exclude_allergens) }), theirs: ctx.keep?.theirs, budget: ctx.keep?.budget, ...(!friend && keptKind(ctx)) };
   // Saved first, on its own: if this dish is refused below, the allergy must still count for the dishes already in the cart.
   if (input.exclude_allergens?.length) await rememberForCart(userId, add);
   return sql.begin(async (raw) => {
@@ -529,6 +554,58 @@ export async function clearCart(ctx: Ctx) {
     await trimPicks(tx, ctx.user.id);
   });
   return cartView(ctx, await currentLimits(sql, ctx), []);
+}
+
+/**
+ * "Order again": the dishes of an earlier order, at today's prices and checked against today's limits.
+ * The cart is filled in one transaction, so it holds all of them or stays as it was. A cart with other dishes is only replaced after a yes.
+ */
+export async function orderAgain(ctx: Ctx, orderId: string, { replace = false, quantity }: { replace?: boolean; quantity?: number } = {}) {
+  const sql = await db();
+  const userId = ctx.user.id;
+  const add: Saved = { ...tighten(NO_LIMITS, ctx.keep), theirs: ctx.keep?.theirs, budget: ctx.keep?.budget, ...keptKind(ctx) };
+  return sql.begin(async (raw) => {
+    const tx = raw as unknown as Tx;
+    await tx`insert into carts (user_id) values (${userId}) on conflict do nothing`;
+    await lockCart(tx, ctx);
+    const [order] = await tx<OrderRow[]>`
+      select o.*, extract(epoch from now() - o.placed_at)::float8 as elapsed from orders o where o.id=${orderId} and o.user_id=${userId}`;
+    if (!order) throw new AppError('ORDER_NOT_FOUND', `You have no order with the id ${orderId}.`, 404);
+    const [r] = await tx<Restaurant[]>`select * from restaurants where id=${order.restaurant_id}`;
+    assertOrderable(r, ctx.user);
+    // Read from the database, not from the menu that is kept for a minute.
+    const rows = await tx<Dish[]>`select * from dishes where id in ${tx(order.items.map((i) => i.dish_id))}`;
+    const c = await currentLimits(tx, ctx, undefined, true);
+    const picks: { dish: Dish; quantity: number; was: number; was_quantity: number }[] = [];
+    const left_out: { name: string; why: string }[] = [];
+    for (const i of order.items) {
+      const dish = rows.find((d) => d.id === i.dish_id && d.name === i.name && d.restaurant_id === order.restaurant_id);
+      const problems = dish ? dishProblems(dish, c) : [];
+      if (dish && !problems.length) picks.push({ dish, quantity: i.quantity, was: i.unit_price, was_quantity: i.quantity });
+      else left_out.push({ name: i.name, why: dish ? problems.map((p) => p.detail).join('; ') : 'is no longer on the menu' });
+    }
+    if (!picks.length) throw new AppError('NOTHING_FITS', `Nothing from that order can be ordered now: ${left_out.map((x) => `${x.name} ${x.why}`).join('; ')}.`, 422);
+    // A new amount counts when one dish is left to order.
+    if (quantity && picks.length === 1) picks[0].quantity = quantity;
+    if (picks.some((p) => p.quantity < 1 || p.quantity > MAX_QUANTITY)) throw new AppError('BAD_QUANTITY', `Quantity must be between 1 and ${MAX_QUANTITY} per dish.`);
+
+    const { lines } = await readCart(tx, userId);
+    const same = lines.length === picks.length && picks.every((p) => lines.some((l) => l.id === p.dish.id && l.quantity === p.quantity));
+    const needs_replace = lines.length > 0 && !same && !replace;
+    if (!same && !needs_replace) {
+      await tx`delete from cart_items where user_id=${userId}`;
+      // One at a time with the time of the clock, so that the dishes keep their order.
+      for (const p of picks) await tx`insert into cart_items (user_id, dish_id, quantity, added_at) values (${userId}, ${p.dish.id}, ${p.quantity}, clock_timestamp())`;
+      await tx`update carts set restaurant_id=${order.restaurant_id} where user_id=${userId}`;
+      await remember(tx, userId, add);
+      await trimPicks(tx, userId);
+    }
+    return {
+      order_id: order.id, live: order.status !== 'CANCELLED' && !isFinal(stagesDue(order.elapsed).at(-1)!), needs_replace,
+      items: picks.map((p) => ({ name: p.dish.name, quantity: p.quantity, price: p.dish.price, was: p.was, was_quantity: p.was_quantity })),
+      left_out, total: picks.reduce((s, p) => s + p.dish.price * p.quantity, 0),
+    };
+  });
 }
 
 // ------------------------------------------------- preview, confirm and order

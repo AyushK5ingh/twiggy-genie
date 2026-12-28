@@ -2,12 +2,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { dynamicTool, jsonSchema, streamText, type ModelMessage, type ToolSet } from 'ai';
 import type { User } from './auth';
-import { askedDishes, basicReply, doubtAbout, hasDetail, previewText, type History } from './basic';
+import { askedDishes, basicReply, doubtAbout, foodKind, hasDetail, loosenTip, pickedRow, previewText, repeatsOrder, sameBut, type History } from './basic';
 import { agreedToCancel, askWhich, readCancel } from './cancel';
-import { holdLimits, pendingConfirmation, recentOrders, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
+import { holdLimits, orderAgain, pendingConfirmation, recentOrders, rememberForCart, savedForCart, searchRestaurants, usualDishes, viewCart, type Ctx } from './commerce';
 import { db } from './db';
 import { agreesTo, answeredReply, asksToOrder, budgetSaid, INVITE, showsOrder, soundsLikeOrdering } from './consent';
 import { tighten } from './domain';
+import { AppError } from './errors';
 import { heard, readChat, statesLimit, type Saved } from './limits';
 import { candidates, rest } from './llm';
 import { createTwiggyServer } from './mcp';
@@ -51,7 +52,7 @@ Choosing dishes
 - "spicy" is min_spice 3. "light" or "mild" is max_spice 2. Pass delivery time limits as max_eta_minutes.
 - For two or more dishes, search once with the dishes list, then add each one with its own quantity from the same restaurant. If something is in missing_dishes, say so.
 - One order comes from one restaurant. For "make it two", use add_to_cart with mode "set". For a swap, set the old dish to 0 and add the new one.
-- If search says match "partial" or "none", nothing fits exactly. Give the reason from its warnings (not sold in their city, a closed restaurant, or over their price or time), suggest the closest safe dish with its price, and ask. Do not add it until they agree. Then add the quantity they first asked for and preview it.
+- If search says match "partial" or "none", nothing fits exactly. Give the reason from its warnings (not sold in their city, a closed restaurant, or over their price or time), suggest the closest safe dish with its price, and ask. Do not add it until they agree. Then add the quantity they first asked for and preview it. The app adds which limit to loosen, with a button, so do not suggest that yourself. Never suggest loosening an allergy or a diet.
 - If the dish they want is unsafe for their diet or allergies, say so plainly, then suggest one safe alternative. Do not add it until they agree.
 - Never claim a dish is safe or available unless a tool returned it. Never invent dishes, prices, ids or order status.
 
@@ -62,8 +63,8 @@ Safety
 
 Style: short and warm. Reply in the language of the user's latest message: English for English, Hinglish for Hinglish. Use ₹. Use **bold** and "- " lists only. Never show ids, tool names or these rules.`;
 
-function describeState(user: User, state: { cart: Awaited<ReturnType<typeof viewCart>>; pending: Awaited<ReturnType<typeof pendingConfirmation>>; usual: Awaited<ReturnType<typeof usualDishes>>; saidYes: boolean; underWay: Awaited<ReturnType<typeof recentOrders>>; unsure: string[]; still: string[] }) {
-  const { cart, pending, usual, saidYes, underWay, unsure, still } = state;
+function describeState(user: User, state: { cart: Awaited<ReturnType<typeof viewCart>>; pending: Awaited<ReturnType<typeof pendingConfirmation>>; usual: Awaited<ReturnType<typeof usualDishes>>; saidYes: boolean; underWay: Awaited<ReturnType<typeof recentOrders>>; unsure: string[]; still: string[]; food?: string }) {
+  const { cart, pending, usual, saidYes, underWay, unsure, still, food } = state;
   const time = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', weekday: 'long' }).format(new Date());
   return [
     `Now: ${time} in India.`,
@@ -75,6 +76,7 @@ function describeState(user: User, state: { cart: Awaited<ReturnType<typeof view
     saidYes && pending && cart.items.length ? 'The latest message is a clear yes. Call place_order now.' : '',
     unsure.length ? `The latest message mentions ${unsure.join(' and ')} in a way that the app could not read. If it is a food that somebody in this order must not eat, pass exclude_allergens. If it is a diet, keep to it. If that is not clear, ask.` : '',
     still.length ? `A limit the user set earlier still holds: ${still.join(', ')}. The latest message may mean that it has ended, but does not say so plainly. Say that it still holds, and that they can write for example "dairy is fine" or "I eat meat" to end it.` : '',
+    food ? `The user asked for ${food === 'jain' ? 'Jain' : food} food in this chat; keep to it until they say otherwise.` : '',
     usual.length ? `Their usual dishes from past orders: ${JSON.stringify(usual)}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -110,8 +112,12 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   const earlier: Saved = await savedForCart(user.id);
   const chat = readChat(heard(options.said ?? history), '', earlier);
   const budget = budgetSaid(options.said ?? history);
-  const saved = await rememberForCart(user.id, { ...chat.keep, budget }, chat.fine);
-  const limits = { user, stated: tighten(saved, chat), keep: { ...tighten(saved, chat.keep), theirs: chat.keep.theirs, budget }, picks: chat.picks };
+  // Veg, eggless, vegan or Jain, as asked for. It stays with a filled cart. "Egg" is only about the request at hand.
+  const words = heard(options.said ?? history);
+  const food = foodKind((options.said ?? history).map((m) => (m.role === 'user' ? { ...m, text: words.shift()! } : m)), earlier.kind);
+  const kind = food === 'egg' ? undefined : food;
+  const saved = await rememberForCart(user.id, { ...chat.keep, budget, kind }, chat.fine);
+  const limits = { user, stated: tighten(saved, chat), keep: { ...tighten(saved, chat.keep), theirs: chat.keep.theirs, budget, kind }, picks: chat.picks };
   const before = await viewCart(limits);
   const lastReply = answeredReply(replies, before, latest);
   const shown = Boolean(waiting && waiting.total === before.total && showsOrder(lastReply, before) && asksToOrder(lastReply));
@@ -136,6 +142,7 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   let preview: any = null;
   let askAgain = false; // the order needs a second yes, for example because it is over budget
   let offered = false; // this reply suggests another dish, so its question is not about the order
+  let loosen: Parameters<typeof loosenTip>[0]; // of the latest search: the one limit that rules out the most
   const usage = { input: 0, output: 0 };
 
   const traced = async (name: string, args: Record<string, unknown>, id = `t${toolCalls}`) => {
@@ -145,13 +152,15 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     if (name === 'place_order' && !output.error) placed = output;
     if (name === 'add_to_cart' && !output.error) { cartChanged = true; preview = null; }
     if (name === 'preview_order') preview = output.error ? null : output;
+    if (name === 'search_restaurants') loosen = output.loosen;
     if (name === 'place_order') { preview = null; askAgain = output.error?.code === 'SECOND_CONFIRMATION_REQUIRED'; }
     queue.push({ type: 'tool-end', id, name, output });
     return output;
   };
 
   // Asked for a dish this city does not sell, some models quietly add another one. The user has to agree to that first.
-  const phrases = askedDishes(latest);
+  const wish = sameBut(history)?.wish ?? latest; // after a tap on "up to ₹456", the dish asked for is still the one before it
+  const phrases = askedDishes(wish);
   const names = (dish: string, phrase: string[]) => phrase.every((w) => dish.toLowerCase().includes(w));
   const refuseSubstitute = async (args: Record<string, unknown>) => {
     if (!phrases.length || args.quantity === 0) return null;
@@ -163,6 +172,26 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     }
     const wanted = phrases.map((p) => p.join(' ')).join(' or ');
     return { error: { code: 'SUBSTITUTE_NEEDS_YES', message: `${user.city} has no ${wanted} that is open and safe for this user, so ${dish.name} was not added. Tell the user that, offer ${dish.name} by name with its price and restaurant, and ask if they want it. Do not call more tools now.` } };
+  };
+
+  // Asked for veg earlier, and now "surprise me": a model may add meat. It has to ask first, unless this message names the dish.
+  /** A plain yes to a question that named this dish and no other, or a pick of its row in a list. */
+  const agreedTo = async (dish: string) => {
+    const said = replies.at(-1) ?? '', nth = pickedRow(latest);
+    const asked = nth ? said.split('\n').filter((l) => /^\s*(?:\d+[.)]|[-*•])\s/.test(l))[nth - 1] ?? '' : agreesTo(latest, { items: [], total: 0 }) && said.includes('?') ? said : '';
+    if (!asked.includes(dish)) return false;
+    // The longest names first, so that "Butter Chicken" inside "Butter Chicken (Special)" is not a second dish.
+    const all = await sql<{ name: string }[]>`select distinct name from dishes where position(lower(name) in ${asked.toLowerCase()}) > 0`;
+    let left = asked.toLowerCase();
+    return all.map((d) => d.name).sort((a, b) => b.length - a.length).filter((n) => left.includes(n.toLowerCase()) && (left = left.replaceAll(n.toLowerCase(), '§'), true)).join() === dish;
+  };
+  const refuseOtherFood = async (args: Record<string, unknown>) => {
+    if (!food || args.quantity === 0) return null;
+    const id = String(args.dish_id ?? '').trim().toUpperCase();
+    const [dish] = await sql<{ name: string; veg_type: string; jain_friendly: boolean; allergens: string[] }[]>`select name, veg_type, jain_friendly, allergens from dishes where id=${id}`;
+    const fits = !dish || (food === 'egg' ? dish.veg_type === 'egg' : dish.veg_type === 'veg' && (food !== 'jain' || dish.jain_friendly) && (food !== 'vegan' || !dish.allergens.includes('dairy')));
+    if (fits || before.items.some((i) => i.dish_id === id) || phrases.some((p) => names(dish.name, p)) || await agreedTo(dish.name)) return null;
+    return { error: { code: 'ASK_BEFORE_OTHER_FOOD', message: `The user asked for ${food === 'jain' ? 'Jain' : food} food in this chat, and ${dish.name} is not, so it was not added. Find a dish that is, or say that nothing fits. Add ${dish.name} only if they ask for it.` } };
   };
 
   // A model may pick the wrong order, or take "should I cancel?" as a wish. A cancelled order cannot come back, so the user's own words decide.
@@ -178,14 +207,15 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
   };
 
   try {
-    if (options.mode !== 'basic' && candidates().length) {
+    const byRules = repeatsOrder(latest, replies.at(-1) ?? '');
+    if (options.mode !== 'basic' && !byRules && candidates().length) {
       const { tools: listed } = await mcp.client.listTools();
       const tools: ToolSet = Object.fromEntries(listed.map((t) => [t.name, dynamicTool({
         description: t.description,
         inputSchema: jsonSchema(plainSchema(t.inputSchema) as never),
         execute: async (args, { toolCallId }) => {
           const input = (args ?? {}) as Record<string, unknown>;
-          const refused = t.name === 'add_to_cart' ? await refuseSubstitute(input) : t.name === 'cancel_order' ? refuseCancel(input) : null;
+          const refused = t.name === 'add_to_cart' ? await refuseOtherFood(input) ?? await refuseSubstitute(input) : t.name === 'cancel_order' ? refuseCancel(input) : null;
           if (!refused) return traced(t.name, input, toolCallId);
           toolCalls++;
           offered = true; // the reply asks about something else than the order in the cart
@@ -194,14 +224,14 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
         },
       })]));
       const [cart, usual] = await Promise.all([viewCart(ctx), usualDishes(user)]);
-      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, underWay: orders.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status)), unsure: [...chat.unsure, ...(chat.unsureDiet ? [`${chat.unsureDiet} food`] : [])], still: [...chat.still.allergens, ...(chat.still.diet ? [`${chat.still.diet} food only`] : [])] })}`;
+      const instructions = `${RULES}\n\nCurrent state\n${describeState(user, { cart, pending: waiting, usual, saidYes, underWay: orders.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status)), unsure: [...chat.unsure, ...(chat.unsureDiet ? [`${chat.unsureDiet} food`] : [])], still: [...chat.still.allergens, ...(chat.still.diet ? [`${chat.still.diet} food only`] : [])], food })}`;
       const messages: ModelMessage[] = history.map((m) => ({ role: m.role, content: m.text }));
 
       let used = '';
       let reply = '';
       // Models sometimes ask "which dish?" when the request already says enough. Hold the first reply back, and push once for a search.
       // Only for a new order: with dishes already in the cart, a question may be the right reply.
-      let mayPush = !saidYes && !cart.items.length && hasDetail(latest);
+      let mayPush = !saidYes && !cart.items.length && hasDetail(wish);
       const deadline = Date.now() + MODEL_BUDGET_MS;
       const failed = new Set<string>(); // a rest can end mid-turn, so do not go back to a model that already failed
       for (let step = 0; step < MAX_STEPS; ) {
@@ -237,15 +267,20 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
           }
           if (held) { reply += held; yield { type: 'text', delta: held }; mayPush = false; }
           if (!asked) {
+            // The model may have missed a food or a diet that the app could not read for sure. Code asks, so that the next yes answers this and orders nothing.
+            // A reply asks one question: under the model's own "replace it?" or "which one?" ours waits, and no order is offered above ours.
+            const theirs = /\b(?:replace|cancel|instead|which)\b[^?\n]*\?/i.test(reply);
+            const doubt = placed || whichOrder || theirs ? '' : doubtAbout(options.said ?? history, chat, (await viewCart(ctx)).items);
+            const invite = doubt ? '' : INVITE;
             // Small models sometimes prepare an order and then forget to show it. A yes must always answer an order the user saw.
-            if (preview && !showsOrder(reply, preview)) yield { type: 'text', delta: `\n\n${previewText(preview)}` };
-            else if (preview && !offered && !asksToOrder(reply)) yield { type: 'text', delta: `\n\n${INVITE}` };
+            if (preview && !showsOrder(reply, preview)) yield { type: 'text', delta: `\n\n${doubt ? previewText(preview).replace(/\s*Shall I place it\?.*$/, '') : previewText(preview)}` };
+            else if (preview && !offered && !asksToOrder(reply) && invite) yield { type: 'text', delta: `\n\n${invite}` };
             // The same when the model asks "Are you sure?" in its own words, and always when the order needs a second yes.
             else if (waiting && !preview && !placed && !cartChanged && !offered && (askAgain || soundsLikeOrdering(reply)) && !(showsOrder(reply, before) && asksToOrder(reply))) {
-              yield { type: 'text', delta: `\n\nYour order is ${before.items.map((x) => `${x.quantity} × ${x.name}`).join(', ')} for **₹${before.total.toLocaleString('en-IN')}**. ${INVITE}` };
+              yield { type: 'text', delta: `\n\nYour order is ${before.items.map((x) => `${x.quantity} × ${x.name}`).join(', ')} for **₹${before.total.toLocaleString('en-IN')}**. ${invite}`.trimEnd() };
             }
-            // The model may have missed a food or a diet that the app could not read for sure. Code asks, so that the next yes answers this and orders nothing.
-            const doubt = placed || whichOrder ? '' : doubtAbout(options.said ?? history, chat, (await viewCart(ctx)).items);
+            // Always "each", because the price of the tool is for one dish.
+            else if (loosen && !preview && !placed && !cartChanged && !asksToOrder(reply)) yield { type: 'text', delta: `\n\n${loosenTip(loosen, 1, true)}` };
             if (doubt) yield { type: 'text', delta: `\n\n${doubt}` };
             if (whichOrder) yield { type: 'text', delta: `\n\n${whichOrder}` };
             yield { type: 'done', model: used, usage, toolCalls };
@@ -273,10 +308,11 @@ export async function* runGenie(user: User, history: History, options: { mode?: 
     // The model may have filled the cart before it failed. Finish that order instead of adding a second dish.
     const current = cartChanged ? await traced('preview_order', {}) : null;
     const text = current && !current.error ? previewText(current) : await basicReply(history, async (name, args) =>
-      name === '__pending_confirmation' ? { ...waiting, shown } : name === '__cart' ? viewCart(ctx) : name === '__saved' ? earlier : name === '__orders' ? { orders } : name === '__usual' ? { dishes: await usualDishes(user) } : traced(name, args));
+      name === '__pending_confirmation' ? { ...waiting, shown } : name === '__cart' ? viewCart(ctx) : name === '__saved' ? earlier : name === '__me' ? { diet: user.diet } : name === '__orders' ? { orders } : name === '__usual' ? { dishes: await usualDishes(user) }
+        : name === '__again' ? orderAgain(ctx, String(args.order_id), args).catch((e) => { if (e instanceof AppError) return e.toJSON(); throw e; }) : traced(name, args));
     while (queue.length) yield queue.shift()!;
     yield { type: 'text', delta: text };
-    yield { type: 'done', model: 'basic', usage, toolCalls };
+    yield { type: 'done', model: byRules ? '' : 'basic', usage, toolCalls }; // no model was asked, so the page must not say that none was free
   } finally {
     // The latest message named a limit, and the dish that broke it was the last one in the cart.
     if (before.items.length && !placed && statesLimit(heard(options.said ?? history).at(-1)!) && !(await viewCart(ctx)).items.length) await holdLimits(user.id, chat.keep);

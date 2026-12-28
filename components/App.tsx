@@ -120,7 +120,8 @@ export function App() {
   const updateOrder = useCallback((order: Order) => setOrders((list) => (list.some((o) => o.order_id === order.order_id) ? list.map((o) => (o.order_id === order.order_id ? { ...o, ...order } : o)) : [order, ...list])), []);
 
   /** Genie shows the order as it is now, with every tap in it. The menu and the cart make room for it. */
-  const showOrder = async (byKey: boolean) => { if (await saveCart()) return; back(stepsOpen()); setAsk({ text: 'Show my order', byKey }); };
+  const tellGenie = async (text: string, byKey: boolean) => { if (await saveCart()) return; back(stepsOpen()); setAsk({ text, byKey }); };
+  const showOrder = (byKey: boolean) => tellGenie('Show my order', byKey);
   // Whatever way the menu closes, the last taps are saved right away. If that fails there, the chat says it.
   useEffect(() => {
     if (menu) return () => { saveCart().then((e) => { if (e && matchMedia(NARROW).matches && !history.state?.cart) setNews((n) => [...n, `${notSaved(e)}. ${e.message}`]); }); };
@@ -149,7 +150,7 @@ export function App() {
         </button>
       </header>
       <Chat key={chatKey} onEdit={() => setEditing(true)} covered={covers} basket={basket} onMenu={showMenu} ask={ask} onAsked={asked} edits={edits} user={user} onChange={() => { settled(); return refresh(); }} onLost={settle} orders={orders} onPanel={showPanel} live={live} onOrder={updateOrder} onNew={() => { forgetChat(user); setNews([]); settle(''); setChatKey((k) => k + 1); }} news={news} group={group} onGroup={switchGroup} onLoggedOut={leave} />
-      <SidePanel open={panel} covers={covers} onClose={hidePanel} onCheckout={showOrder} onMenu={() => cart?.restaurant && showMenu(cart.restaurant)} basket={basket} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
+      <SidePanel open={panel} covers={covers} onClose={hidePanel} onCheckout={showOrder} onAgain={(id, byKey) => tellGenie(`Order ${id} again`, byKey)} onMenu={() => cart?.restaurant && showMenu(cart.restaurant)} basket={basket} orders={orders} onOrder={updateOrder} group={group} onGroup={switchGroup} />
       {menu && <Menu place={menu} basket={basket} friends={group?.friends.length ?? 0} onClose={hideMenu} onDone={showOrder} onLoggedOut={leave} />}
       {editing && (
         <ProfileDialog user={user} onClose={() => setEditing(false)}

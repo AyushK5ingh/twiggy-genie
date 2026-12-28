@@ -37,6 +37,8 @@ Everything in this table is built and running on the live site.
 | M6 Evals | `npm run eval` or the `/evals` page: `lib/evals.ts` |
 | G1 Streaming and tool trace | Tap a step in the chat to see its input and output |
 | G2 "My usual" | Taken from real past orders, not from the model's memory |
+| Bonus: order again | Past orders with a button. Today's prices, opening hours and your limits are checked, and nothing is ordered without your yes: `orderAgain` in `lib/commerce.ts` |
+| Bonus: when nothing fits | Names the one limit that rules out the most dishes, with a button that changes only that one. Never an allergy or a diet |
 | G3 Live tracking | Server-sent events, pushed into the chat, with the ride on a small map. Direction and distance are real, the streets are drawn and the ride is simulated: `lib/map.ts`, `lib/ride.ts` |
 | Bonus: group orders | Friends add dishes from a shared link, no account needed: `lib/group.ts`, `components/GroupPage.tsx` |
 | Bonus: the restaurant's menu | Add a side with one tap. Only dishes that fit everyone's limits, and Genie still asks for your yes: `lib/menu.ts`, `components/Menu.tsx` |

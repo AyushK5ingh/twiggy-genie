@@ -14,10 +14,15 @@ let pushy = false;
 let vague = false;
 let careless = false; // adds kung pao chicken and says nothing about an allergy
 let hasty = ''; // cancels this order, whatever the user said
+let cheap = 0; // searches for a dosa under this price and gives up
+let swap = ''; // adds this dish, whatever the user asked for
 let server: http.Server;
 
 const reply = (messages: Json[]) => {
   const last = messages.at(-1);
+  if (cheap) return last.role === 'user' ? { call: ['search_restaurants', { query: 'butter chicken', max_price: cheap }] } : { text: 'Nothing fits that price.' };
+  if (swap && forgetful && last.role === 'tool') return JSON.parse(last.content).confirmation_id ? { text: 'Sure! What would you like to order?' } : { call: ['preview_order', {}] };
+  if (swap) return last.role === 'user' ? { call: ['add_to_cart', { dish_id: swap }] } : { text: JSON.parse(last.content).error?.code ?? 'Added.' };
   if (hasty) return last.role === 'user' ? { call: ['cancel_order', { order_id: hasty }] } : { text: JSON.parse(last.content).error?.code ?? 'Cancelled.' };
   if (careless && last.role === 'user' && /emergency|order it/.test(last.content)) return { text: 'I will keep that in mind.' };
   if (curious && last.role === 'user' && !last.content.includes('Note from the app')) return { text: 'Which cuisine would you like?' };
@@ -139,6 +144,7 @@ describe('Genie with a model', () => {
     careless = true;
     expect(await say('kung pao chicken')).toMatch(/Kung Pao Chicken/);
     expect(await say('nuts = emergency room for my gf')).toMatch(/Kung Pao Chicken.* has it\. Should I leave \*\*/s);
+    expect((await say('order it')).match(/\?/g)).toHaveLength(1); // one question, and no order offered above it
     await say('ok order it');
     careless = false;
     expect(await trackOrder({ user } as never).catch(() => null)).toBeNull();
@@ -204,6 +210,105 @@ describe('Genie with a model', () => {
     } finally { hasty = ''; }
   });
 
+  it('has the limit to loosen added once, and still refuses another dish after the tap', async () => {
+    quota = Infinity;
+    const delhi = { diet: 'nonveg', city: 'Delhi' };
+    cheap = 20;
+    const r = await ask('butter chicken under 20', delhi);
+    cheap = 0;
+    expect(r.out.match(/Say \*\*same, but up to ₹[\d,]+ each\*\*/g)).toHaveLength(1);
+    const tip = r.out.match(/Say \*\*(same, but [^*]+)\*\*/)![1];
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { searchRestaurants, viewCart } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', allergens: [], ...delhi } as never, { kind: 'eval' });
+    swap = ((await searchRestaurants({ user } as never, { query: 'butter chicken' })) as Json).restaurants[0].matching_dishes[0].dish_id;
+    let out = '';
+    for await (const e of runGenie(user, [{ role: 'user', text: 'chicken biryani under 20' }, { role: 'assistant', text: r.out }, { role: 'user', text: tip }])) if (e.type === 'text') out += e.delta;
+    swap = '';
+    expect(out).toContain('SUBSTITUTE_NEEDS_YES');
+    expect((await viewCart({ user } as never) as Json).items).toHaveLength(0);
+  });
+
+  it('tells the model that veg was asked for, and refuses a meat dish until the user asks for one', async () => {
+    quota = Infinity;
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { searchRestaurants, viewCart } = await import('../lib/commerce');
+    const turn = async (latest: string) => {
+      const user = await createUser({ name: 'T', allergens: [], diet: 'nonveg', city: 'Bengaluru' } as never, { kind: 'eval' });
+      swap = ((await searchRestaurants({ user } as never, { query: 'butter chicken' })) as Json).restaurants[0].matching_dishes[0].dish_id;
+      requests = [];
+      let out = '';
+      for await (const e of runGenie(user, [{ role: 'user', text: 'veg dinner under 300' }, { role: 'assistant', text: 'What would you like?' }, { role: 'user', text: latest }])) if (e.type === 'text') out += e.delta;
+      swap = '';
+      return { out, state: String(requests[0].messages[0].content), items: ((await viewCart({ user } as never)) as Json).items };
+    };
+    const kept = await turn('surprise me');
+    expect(kept.state).toContain('The user asked for veg food in this chat; keep to it until they say otherwise.');
+    expect(kept.out).toContain('ASK_BEFORE_OTHER_FOOD');
+    expect(kept.items).toHaveLength(0);
+    for (const latest of ['add butter chicken', 'non veg is fine, surprise me']) {
+      const free = await turn(latest);
+      expect(free.items, latest).toHaveLength(1);
+      expect(free.state, latest).not.toContain('asked for veg food');
+    }
+  });
+
+  it('takes a yes, or a pick from a list, as asking for the meat dish the reply named', async () => {
+    quota = Infinity;
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { searchRestaurants, viewCart } = await import('../lib/commerce');
+    const turn = async (said: string, latest: string) => {
+      const user = await createUser({ name: 'T', allergens: [], diet: 'nonveg', city: 'Bengaluru' } as never, { kind: 'eval' });
+      const dish = ((await searchRestaurants({ user } as never, { query: 'chettinad chicken' })) as Json).restaurants[0].matching_dishes[0];
+      swap = dish.dish_id;
+      for await (const _ of runGenie(user, [{ role: 'user', text: 'veg dinner' }, { role: 'assistant', text: 'Here is a thali.' }, { role: 'user', text: 'is there a chicken one?' }, { role: 'assistant', text: said.replaceAll('X', dish.name) }, { role: 'user', text: latest }]));
+      swap = '';
+      return ((await viewCart({ user } as never)) as Json).items.length;
+    };
+    const one = 'Yes, **X** at ₹343. Would you like it?', two = 'We have **X** and **Butter Chicken**. Would you like one?';
+    const list = 'Here they are:\n1. **Butter Chicken**\n2. **X**\nWhich one?';
+    expect(await turn(one, 'yes')).toBe(1);
+    for (const pick of ['2', 'the second one']) expect(await turn(list, pick), pick).toBe(1);
+    for (const [said, latest] of [[two, 'yes'], [list, 'yes'], [list, '1'], ['Would you like **Butter Chicken**?', 'yes'], [one, 'something else']]) expect(await turn(said, latest), `${said} ${latest}`).toBe(0);
+  });
+
+  it('offers no order above its own question', async () => {
+    quota = Infinity; forgetful = true;
+    const { createUser } = await import('../lib/auth');
+    const { searchRestaurants } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', allergens: [], diet: 'nonveg', city: 'Bengaluru' } as never, { kind: 'eval' });
+    swap = ((await searchRestaurants({ user } as never, { query: 'kung pao chicken' })) as Json).restaurants[0].matching_dishes[0].dish_id;
+    const r = await ask('kung pao chicken, nuts = emergency room for my gf', { diet: 'nonveg', city: 'Bengaluru' });
+    forgetful = false; swap = '';
+    expect(r.out).toContain('Should I leave **');
+    expect(r.out).not.toContain('Shall I place it');
+  });
+
+  it('leaves "order again" to the rules, so that it is exactly that order', async () => {
+    const { createUser } = await import('../lib/auth');
+    const { runGenie } = await import('../lib/genie');
+    const { addToCart, placeOrder, previewOrder } = await import('../lib/commerce');
+    const user = await createUser({ name: 'T', diet: 'veg', allergens: [], city: 'Bengaluru' } as never, { kind: 'eval' });
+    await addToCart({ user } as never, { dish_id: 'D0001' });
+    const { order_id } = await placeOrder({ user } as never, { confirmation_id: (await previewOrder({ user } as never)).confirmation_id });
+    await addToCart({ user } as never, { dish_id: 'D0001', quantity: 2 });
+    requests = []; quota = Infinity;
+    const history: Json[] = [];
+    for (const text of [`Order ${order_id} again`, 'Yes, replace it']) {
+      history.push({ role: 'user', text });
+      let out = '', model = 'none';
+      for await (const e of runGenie(user, history)) { if (e.type === 'text') out += e.delta; if (e.type === 'done') model = e.model; }
+      history.push({ role: 'assistant', text: out });
+      expect(model).toBe('');
+    }
+    expect(history[1].text).toContain('Should I replace it with');
+    expect(history[3].text).toContain('Shall I place it');
+    expect(requests).toHaveLength(0);
+  });
+
   it('finishes the same order, not a second one, when the quota runs out after adding to the cart', async () => {
     requests = []; quota = 2;
     const r = await ask('two dosas please');
@@ -212,4 +317,5 @@ describe('Genie with a model', () => {
     expect(r.cart.items[0].quantity).toBe(2);
     expect(r.out).toMatch(/Shall I place it/);
   });
+
 });

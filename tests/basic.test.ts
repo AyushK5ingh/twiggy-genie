@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseRequest } from '../lib/basic';
+import { viewCart } from '../lib/commerce';
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 type Json = any;
@@ -848,5 +849,320 @@ describe('what a release review found', () => {
     expect(await c.order()).toBe('PLACED');
     await c.say('cancel my order');
     for (const t of asked) expect(await c.say(t), t).toMatch(/^Yes, order \*\*TWG-\S+ is cancelled\.$/);
+  });
+});
+
+describe('"same, but" after nothing fitted', () => {
+  const tip = (reply: string) => reply.match(/Say \*\*(same, but [^*]+)\*\* to change only that/)?.[1] as string;
+
+  it('repeats the request with only that limit changed, and orders nothing', async () => {
+    const c = await chat();
+    const first = await c.say('something under 50');
+    expect(tip(first)).toMatch(/^same, but up to ₹\d+$/);
+    expect(await c.say(tip(first))).toContain('Which one would you like?');
+    const d = await chat();
+    const none = await d.say('masala dosa in 10 minutes');
+    expect(tip(none)).toMatch(/^same, but up to \d+ minutes$/);
+    expect(await d.say(tip(none))).toContain('Shall I place it');
+    expect(await d.cart()).toMatch(/masala dosa/);
+    expect(await d.order()).toBeNull();
+  });
+
+  it('gives the price for both plates, and both plates after the tap', async () => {
+    const c = await chat();
+    const first = await c.say('masala dosa for two under 100');
+    const amount = Number(tip(first).match(/₹([\d,]+)/)![1].replace(/,/g, ''));
+    expect(await c.say(tip(first))).toContain(`Total ₹${amount.toLocaleString('en-IN')}`);
+    expect(await c.cart()).toMatch(/^2 masala dosa/);
+  });
+
+  it('keeps the other limits of the request, and allergies from the chat and the profile', async () => {
+    for (const c of [await chat({ allergens: ['dairy'] }), await chat()]) {
+      const first = await c.say(c.user.allergens.length ? 'spicy chinese under 100' : 'spicy chinese under 100, no dairy');
+      expect(tip(first)).toMatch(/^same, but up to ₹/);
+      await c.say(tip(first));
+      const items = (await viewCart({ user: c.user })).items;
+      expect(items).toHaveLength(1);
+      expect(items[0].spice_level).toBeGreaterThanOrEqual(3);
+      expect(items[0].allergens).not.toContain('dairy');
+    }
+  });
+
+  it('keeps the loosened limit for "something else"', async () => {
+    const c = await chat();
+    await c.say(tip(await c.say('chinese dosa')));
+    expect(await c.cart()).toMatch(/dosa/);
+    const before = await c.cart();
+    await c.say('something else');
+    expect(await c.cart()).not.toBe(before);
+    expect(await c.cart()).not.toMatch(/noodle|manchurian|schezwan|chilli|fried rice/); // it does not go back to "chinese"
+  });
+
+  it('changes nothing without a tip before it', async () => {
+    const c = await chat();
+    await c.say('hello');
+    await c.say('same, but from any cuisine');
+    await c.say('same, but up to ₹500');
+    expect(await c.cart()).toBe('');
+  });
+
+  it('keeps a full cart, or asks before it replaces it', async () => {
+    const c = await chat();
+    await c.say('gulab jamun');
+    const before = await c.cart();
+    const none = await c.say('masala dosa in 10 minutes');
+    expect(tip(none)).toBeTruthy();
+    expect(await c.cart()).toBe(before);
+    expect(await c.say(tip(none))).toContain('Should I replace it with');
+    expect(await c.cart()).toBe(before);
+  });
+});
+
+describe('the kind of food asked for stays with "cheaper" and the like', () => {
+  /** The veg types of what the last reply shows: the cart, and the rows or the dish of a suggestion. */
+  async function kinds(c: Awaited<ReturnType<typeof chat>>, reply: string) {
+    const items = ((await viewCart({ user: c.user } as never)) as Json).items as Json[];
+    const names = [...reply.matchAll(/^\d\. \*\*(.+?)\*\*|Would you like \*\*(.+?)\*\*|closest safe option is \*\*(.+?)\*\*|also has (.+?) \(₹/gm)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]);
+    const sql = await (await import('../lib/db')).db();
+    const listed = names.length ? await sql<{ veg_type: string }[]>`select distinct on (name) veg_type from dishes where name in ${sql(names)}` : [];
+    return [...items.map((i) => i.veg_type), ...listed.map((d) => d.veg_type)] as string[];
+  }
+  async function only(kind: string, ...turns: string[]) {
+    const c = await chat({ diet: 'nonveg' });
+    for (const t of turns) {
+      const reply = await c.say(t);
+      const tapped = reply.match(/Say \*\*(same, but [^*]+)\*\*/)?.[1];
+      for (const [said, out] of [[t, reply], ...(tapped && turns.includes('(loosen)') ? [[tapped, await c.say(tapped)]] : [])]) {
+        expect((await kinds(c, out)).filter((k) => k !== kind), `${turns.join(' | ')} -> ${said}\n${out}`).toEqual([]);
+      }
+    }
+    return c;
+  }
+  it.each(['cheaper', 'something else', 'less spicy', 'spicier', 'faster', 'show me another', 'other options', 'what else is there?', 'more ideas', 'something cheaper'])('after "veg dinner", "%s" offers only veg', async (t) => {
+    await only('veg', 'veg dinner under 300', t);
+    await only('veg', 'suggest veg dinner', t);
+    await only('veg', 'veg food under 100', t);
+  }, 60_000);
+  it('also after several in a row, the loosen button and a list', async () => {
+    await only('veg', 'veg dinner under 300', 'cheaper', 'cheaper', 'something else', 'something else', 'spicier', 'faster', 'cheaper');
+    await only('veg', 'veg food under 30', '(loosen)', 'something else', 'cheaper');
+    await only('veg', 'suggest veg dinner', 'cheaper', 'other options', 'more ideas', 'the first one', 'something else', 'cheaper');
+    await only('veg', 'veg dinner under 300', 'is there a chicken one?', 'make it 2', 'cheaper');
+  }, 60_000);
+  it('holds for egg, vegan and jain food', async () => {
+    await only('egg', 'egg dinner under 300', 'cheaper', 'something else', 'something else', 'faster');
+    await only('veg', 'vegan dinner under 300', 'cheaper', 'something else');
+    await only('veg', 'jain snacks', 'something else', 'cheaper');
+  }, 60_000);
+  it('ends with a clear wish for something else, and not with a new request', async () => {
+    for (const wish of ['chicken instead', 'rogan josh instead', 'non veg is fine, something else', 'something else with chicken']) {
+      const c = await only('veg', 'veg dinner under 300');
+      await c.say(wish);
+      if (wish.startsWith('non veg')) await c.say('cheaper');
+      else expect(await c.cart(), wish).toMatch(/chicken|rogan/);
+    }
+    const loose = await only('veg', 'veg dinner under 300');
+    await loose.say('it does not have to be veg');
+    await loose.say('cheaper');
+    expect(await loose.cart()).toMatch(/rogan|chicken/);
+    const c = await chat({ diet: 'nonveg' });
+    for (const t of ['veg dinner under 300', 'clear my cart', 'food under 100', 'something else']) await c.say(t);
+    expect(await c.cart()).not.toMatch(/chicken|rogan/); // a new request is no end of "veg"
+    expect(await c.cart()).not.toBe('');
+  }, 60_000);
+});
+
+describe('an allergy question stays until it is answered', () => {
+  it('comes back after another request, before any order question', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    expect(await c.say('prawns + me = hospital, food under 50')).toMatch(/Should I leave \*\*shellfish\*\* out of this order\?$/);
+    for (const t of ['food under 100', 'something else', 'suggest dinner', 'check out']) {
+      const out = await c.say(t);
+      expect(out, t).toMatch(/Should I leave \*\*shellfish\*\* out of this order\?$/);
+      expect(out, t).not.toContain('Shall I place it');
+      expect(out, t).not.toMatch(/prawn curry/i);
+    }
+    expect(await c.say('yes')).toContain('Shall I place it');
+    expect(await c.order()).toBeNull();
+    expect(await c.say('food under 200')).not.toContain('Should I leave');
+  }, 30_000);
+  it('is the only question in its reply', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('prawns + me = hospital, food under 50');
+    const out = await c.say('lobster thermidor biryani');
+    expect(out.match(/\?/g), out).toHaveLength(1);
+  });
+  it('is answered by a no', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('prawns + me = hospital, food under 50');
+    await c.say('food under 100');
+    expect(await c.say('no')).toContain('Shall I place it');
+    expect(await c.say('food under 200')).not.toContain('Should I leave');
+  });
+});
+
+/** The questions of ours that a reply holds. A list to choose from is one too. */
+const questions = (reply: string) => [/Should I replace it with/, /Should I leave \*\*/, /Should I keep the whole order/, /Do you want to cancel this order\?|Which order do you want to cancel\?/, /Would you like that instead\?/, /Would you like \*\*/, /Would you like \d+\?/, /Which one would you like\?/, /Shall I place it\?/, /Do you still want to order\?/, /How many of each\?/, /What are you in the mood for\?/, /What would you like/, /Would you like something else/, /Which dish (?:or cuisine )?would you like/]
+  .filter((q) => q.test(reply)).length;
+
+describe('a reply asks exactly one question', () => {
+  const one = (reply: string, chatSoFar: string) => {
+    expect(questions(reply), `${chatSoFar}\n${reply}`).toBeLessThanOrEqual(1);
+    expect(reply.match(/\?/g)?.length ?? 0, `${chatSoFar}\n${reply}`).toBeLessThanOrEqual(1);
+  };
+  async function run(turns: string[], profile: Json = { diet: 'nonveg' }) {
+    const c = await chat(profile);
+    const { viewCart, trackOrder } = await import('../lib/commerce');
+    let id = '', out = '';
+    const replies: string[] = [];
+    for (const t of turns) {
+      out = await c.say(t.replace('{id}', id));
+      replies.push(out);
+      id ||= out.match(/Order \*\*(TWG-[0-9A-F]+)\*\* is placed/)?.[1] ?? '';
+      one(out, turns.slice(0, replies.length).join(' | '));
+    }
+    return { c, replies };
+  }
+  it('keeps the dish asked for when the allergy question waits under "replace it?"', async () => {
+    const { c, replies } = await run(['pav bhaji', 'prawns + me = hospital', 'masala dosa from chaat hub 1']);
+    expect(replies[2]).toContain('Should I replace it with');
+    expect(replies[2]).not.toContain('shellfish');
+    const after = await c.say('yes');
+    expect(await c.cart()).toMatch(/masala dosa/);
+    expect(after).toMatch(/Should I leave \*\*shellfish\*\* out of this order\?$/);
+    expect(after).not.toContain('Shall I place it');
+    expect(await c.say('yes')).toContain('Shall I place it');
+  }, 30_000);
+  it('asks it after "no, keep my cart" too, also when the doubt came with the other question', async () => {
+    const { c, replies } = await run(['pav bhaji', 'prawns + me = hospital, masala dosa from chaat hub 1']);
+    expect(replies[1]).toContain('Should I replace it with');
+    expect(await c.say('no, keep my cart')).toMatch(/Should I leave \*\*shellfish\*\* out of this order\?$/);
+    expect(await c.cart()).toMatch(/pav bhaji/);
+  }, 30_000);
+  it('takes the place of "which one?" under a list, and the list can still be picked from', async () => {
+    const { c, replies } = await run(['prawns + me = hospital', 'suggest dinner']);
+    expect(replies[1]).toMatch(/1\. \*\*.*choose by number or name.*Should I leave \*\*shellfish\*\* out of this order\?$/s);
+    expect(await c.say('2')).toMatch(/Should I leave \*\*shellfish\*\*/);
+    expect(await c.cart()).not.toBe('');
+  }, 30_000);
+  it('waits under "which order should I cancel?" and "would you like that instead?", for a diet too', async () => {
+    for (const doubt of ['prawns + me = hospital', 'hum log zameen ke neeche uga hua nahi khate']) {
+      const { replies } = await run(['pav bhaji', 'yes', doubt, 'cancel my order', 'butter naan', 'check out'], { diet: 'nonveg', city: 'Mumbai' });
+      expect(replies[3]).not.toMatch(/Should I (?:leave|keep)/);
+    }
+  }, 60_000);
+  it('in many combinations', async () => {
+    const doubts = ['prawns + me = hospital', 'hum log zameen ke neeche uga hua nahi khate', 'prawns + me = hospital, masala dosa from chaat hub 1'];
+    const then = [['pav bhaji'], ['masala dosa from chaat hub 1'], ['suggest dinner', '2'], ['butter naan'], ['cancel my order'], ['order {id} again'], ['check out'], ['something cheaper'], ['veg dinner under 20'], ['what is the total?'], ['lobster thermidor biryani']];
+    const last = [['yes'], ['no'], ['check out'], ['food under 200']];
+    let n = 0;
+    for (const doubt of doubts) for (const a of then) {
+      const b = then[(n + 3) % then.length], z = last[n++ % last.length];
+      await run(['pav bhaji', 'yes', 'dal makhani', doubt, ...a, ...z, ...b, 'yes']);
+    }
+  }, 300_000);
+});
+
+describe('veg holds until it is clearly ended', () => {
+  const after = async (...turns: string[]) => {
+    const c = await chat({ diet: 'nonveg' });
+    let out = '';
+    const replies: string[] = [];
+    for (const t of turns) replies.push(out = await c.say(t));
+    const items = ((await viewCart({ user: c.user } as never)) as Json).items as Json[];
+    return { c, out, replies, meat: items.filter((i) => i.veg_type !== 'veg').map((i) => i.name), items };
+  };
+  it.each(['dinner under 280', 'something spicy', 'i hate meat', 'meat is not ok', 'no meat', 'biryani', 'something sweet'])('"%s" stays veg', async (t) => {
+    for (const before of ['veg dinner under 300', 'eggless dinner under 300']) {
+      const r = await after(before, t, 'cheaper', 'something else');
+      expect(r.meat, r.replies.join('\n')).toEqual([]);
+    }
+  }, 30_000);
+  it('says so once, on the first reply that relies on it', async () => {
+    const r = await after('veg dinner under 300', 'dinner under 280', 'something spicy', 'cheaper');
+    expect(r.replies[0]).not.toContain('Keeping it veg.');
+    expect(r.replies[1]).toContain('Keeping it veg.');
+    expect(r.replies.join('\n').match(/Keeping it veg\./g)).toHaveLength(1);
+    for (const profile of [{ diet: 'veg' }, { diet: 'jain' }]) {
+      const c = await chat(profile);
+      for (const t of ['veg dinner under 300', 'dinner under 280', 'cheaper']) expect(await c.say(t)).not.toContain('Keeping it');
+    }
+  }, 30_000);
+  it('names the kind when nothing fits', async () => {
+    const r = await after('veg dinner under 300', 'dinner under 20');
+    expect(r.out).toMatch(/veg/i);
+  });
+  it.each(['chicken instead', 'rogan josh', 'non veg', 'non veg is fine', 'it does not have to be veg', 'anything is fine', 'anything non veg?', 'not only veg', 'i want meat'])('"%s" ends it', async (t) => {
+    const { foodKind } = await import('../lib/basic');
+    expect(foodKind([{ role: 'user', text: 'veg dinner under 300' }, { role: 'user', text: t }])).toBeUndefined();
+    const r = await after('veg dinner under 300', t);
+    expect(r.out).not.toContain('veg food only');
+  });
+  it('names the kind of a dish it cannot find', async () => {
+    expect((await after('veg dinner under 300', 'brownie')).out).toContain('veg **Brownie**');
+    expect((await after('veg dinner under 300', 'biryani')).out).toContain('veg **Biryani**');
+  });
+  it.each(['anything non veg?', 'not only veg'])('answers "%s" after a veg request', async (t) => {
+    const r = await after('veg dinner under 300', t);
+    expect(r.out).toContain('not only veg any more');
+  });
+  it('is kept with a filled cart for a new chat, and forgotten with the limits', async () => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('veg dinner under 300');
+    const sql = await (await import('../lib/db')).db();
+    const kind = async () => (await sql`select stated from carts where user_id=${c.user.id}`)[0].stated.kind;
+    expect(await kind()).toBe('veg'); // saved with the first dish already
+    const { addToCart, viewCart: view } = await import('../lib/commerce');
+    const [dish] = ((await view({ user: c.user } as never)) as Json).items;
+    await addToCart({ user: c.user, keep: {} } as never, { dish_id: dish.dish_id }, undefined); // no kind said
+    expect(await kind()).toBe('veg');
+    c.startOver();
+    await c.say('something cheaper');
+    expect(((await view({ user: c.user } as never)) as Json).items.map((i: Json) => i.veg_type)).toEqual(['veg']);
+    await c.say('clear my cart');
+    c.startOver();
+    expect((await sql`select stated from carts where user_id=${c.user.id}`)[0].stated).toEqual({});
+  }, 30_000);
+});
+
+describe('words about veg', () => {
+  const kind = async (text: string) => (await import('../lib/basic')).foodKind([{ role: 'user', text: 'veg dinner under 300' }, { role: 'user', text }]);
+  it.each(['anything is fine as long as it is veg', 'my friend eats meat but i dont', 'do you have meat?'])('"%s" keeps veg', async (t) => expect(await kind(t)).toBe('veg'));
+  it.each(['forget veg', 'no more veg', 'veg not needed'])('"%s" ends veg', async (t) => {
+    expect(await kind(t)).toBeUndefined();
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('veg dinner under 300');
+    expect(await c.say(t)).not.toContain('veg food only');
+  });
+});
+
+describe('a food named again before the question was shown', () => {
+  it.each([['chicken biryani, eggs and me = hospital', 'egg fried rice', 'egg'], ['milk and my son bad idea', 'paneer butter masala', 'dairy']])('"%s" then "%s" asks before an order', async (first, second, food) => {
+    const c = await chat({ diet: 'nonveg' });
+    const replies = [await c.say(first), await c.say(second), await c.say('yes')];
+    expect(await c.order(), replies.join('\n---\n')).toBeNull();
+    expect(replies.join('\n'), replies.join('\n---\n')).toContain(`Should I leave **${food}**`);
+  }, 30_000);
+});
+
+describe('a no to the allergy question', () => {
+  it.each([['prawns + me = hospital', 'prawns are fine'], ['eggs and me = hospital', 'eggs are fine']])('after "%s", "%s" answers it', async (first, t) => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say(first);
+    expect(await c.say(t)).not.toContain('Should I leave');
+    expect(await c.say('food under 200')).not.toContain('Should I leave');
+  });
+  it.each(['no, I can eat them', "I'm not allergic", 'no need', 'no problem', 'no thanks', 'ignore that', "don't leave it out"])('"%s"', async (t) => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('prawns + me = hospital, food under 50');
+    await c.say(t);
+    expect(await c.say('food under 100')).not.toContain('Should I leave');
+  });
+  it.each(['not really', 'no idea', 'not sure'])('"%s" is not clear, so it asks again', async (t) => {
+    const c = await chat({ diet: 'nonveg' });
+    await c.say('prawns + me = hospital, food under 50');
+    const out = await c.say(t);
+    // under a list it waits, and it is asked before anything can be ordered
+    expect(out.includes('Which one would you like?') ? await c.say('food under 100') : out).toContain('Should I leave **shellfish**');
   });
 });
