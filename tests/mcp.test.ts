@@ -650,3 +650,36 @@ describe('group orders', () => {
     expect((await call('search_restaurants', { query: 'dosa junction 97' })).restaurants.map((r: Json) => r.name)).toEqual(['Dosa Junction 97']);
   });
 });
+
+describe('the one limit that rules out the most', () => {
+  const user = { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru' };
+  it('names each of the four limits, with the value that finds a dish', async () => {
+    const { call } = await connect(user);
+    const cases: [string, Json, Json][] = [
+      ['price', { max_price: 50 }, {}], ['time', { query: 'masala dosa', max_eta_minutes: 10 }, { query: 'masala dosa' }],
+      ['spice', { query: 'gulab jamun', min_spice: 3 }, { query: 'gulab jamun' }], ['cuisine', { query: 'dosa', cuisine: 'Chinese' }, { query: 'dosa' }],
+    ];
+    for (const [limit, args, without] of cases) {
+      const { loosen } = await call('search_restaurants', args);
+      expect(loosen?.limit, limit).toBe(limit);
+      expect(loosen.dishes, limit).toBe((await call('search_restaurants', without)).total_matching_dishes);
+      expect(loosen.to === undefined, limit).toBe(limit === 'spice' || limit === 'cuisine');
+      if (loosen.to === undefined) continue;
+      const key = limit === 'price' ? 'max_price' : 'max_eta_minutes';
+      const found = await call('search_restaurants', { ...args, [key]: loosen.to });
+      expect(found.total_matching_dishes, limit).toBeGreaterThan(0);
+      expect((await call('search_restaurants', { ...args, [key]: loosen.to - 1 })).match, limit).not.toBe('full');
+      for (const d of found.restaurants.flatMap((r: Json) => r.matching_dishes)) expect([d.veg_type, d.allergens.includes('peanut')]).toEqual(['veg', false]);
+    }
+  });
+
+  it('says nothing when only the diet or an allergy is in the way, two limits are, or the restaurant is closed', async () => {
+    const shellfish = await connect({ diet: 'nonveg', allergens: ['shellfish'], city: 'Bengaluru' });
+    const prawn = await shellfish.call('search_restaurants', { query: 'prawn curry' });
+    expect([prawn.total_matching_dishes, prawn.loosen]).toEqual([0, undefined]);
+    const { call } = await connect(user);
+    expect((await call('search_restaurants', { query: 'masala dosa', max_price: 50, max_eta_minutes: 5 })).loosen).toBeUndefined();
+    const [shut] = await sql<{ name: string }[]>`select name from restaurants where city='Bengaluru' and not is_open order by id limit 1`;
+    expect((await call('search_restaurants', { query: shut.name, max_price: 50 })).loosen).toBeUndefined();
+  });
+});

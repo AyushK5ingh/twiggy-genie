@@ -79,6 +79,8 @@ erDiagram
 - **One model call per step.** Running the loop ourselves lets a different provider pick up in the middle of a task.
 - **Basic mode.** Free quotas run out. A small rule-based agent on the same tools keeps the demo usable, and it doubles as an eval baseline.
 - **A group order is the host's own cart.** Friends add to it through the same `addToCart` function, so there is no second set of rules to keep in step. Friends get a random token for one group only, never the host's session. The page checks for changes every 4 seconds, which is simpler than a socket on serverless hosting.
+- **"Order again" is one transaction, answered by rules.** The cart gets every dish of the old order or stays as it was, and no model can choose another dish.
+- **What is in the way is counted, not guessed.** When nothing fits, the search runs again without one limit at a time. Diet and allergies are applied to every count, so loosening them is never suggested.
 - **Budget needs a second yes, not a hard block.** People go over budget on purpose. They should not do it by accident.
 
 ## What broke, and what changed

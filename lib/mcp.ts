@@ -77,6 +77,8 @@ export function createTwiggyServer(ctx: shop.Ctx) {
       })),
       excluded_for_safety: z.object({ allergen: z.number(), diet: z.number(), examples: z.array(z.object({ dish: z.string(), reason: z.string() })) }),
       closed_restaurants_hidden: z.boolean(), warnings: z.array(z.string()),
+      loosen: z.object({ limit: z.enum(['price', 'time', 'spice', 'cuisine']), dishes: z.number(), to: z.number().optional() }).optional()
+        .describe('The one limit that rules out the most dishes. "to" is the lowest price per dish, or the minutes, that finds one. Never an allergy or a diet.'),
     },
     annotations: read,
   }, (a) => run(() => shop.searchRestaurants(ctx, a)));

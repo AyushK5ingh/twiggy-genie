@@ -6,7 +6,9 @@ import { askedAbout, askedAboutDiet } from './limits';
  * with the same rules that later read the answer, and sent along with the reply.
  * There is no button for anything that ends an allergy or a diet ("say **dairy is fine**"): the user has to type that.
  */
-export type Ask = { about: 'order' | 'limit' | 'cart' | 'dish' } | { about: 'list' | 'next'; dishes: { label: string; say: string }[] };
+export type Ask = ({ about: 'order' | 'limit' | 'cart' | 'dish' } | { about: 'list' | 'next'; dishes: { label: string; say: string }[] })
+  /** A button next to the answers: the one limit to loosen. */
+  & { also?: { label: string; say: string }[] };
 
 const NTH = ['first', 'second', 'third'];
 /** A row of a list: "1. **Masala Dosa** from **Dosa Junction 7**, ₹272". Models also write "- **Masala Dosa** (Dosa Junction 7), ₹272". */
@@ -20,7 +22,11 @@ const OFFER = /\bwould you like (?:(?:that|this|it)(?: one)?(?: instead)?\?|(?!.
 
 /** `refused` is true when this turn kept a stand-in for a missing dish out of the cart, so the reply offers that dish. */
 export function asks(reply: string, refused = false): Ask | undefined {
-  return asked(reply, refused) ?? next(reply);
+  const ask = asked(reply, refused) ?? next(reply);
+  const [, say, what] = reply.match(/Say \*\*(same, but ([^*]+))\*\* to change only that/) ?? [];
+  if (!say) return ask;
+  const label = what.replace(/^(?:with|from) /, '');
+  return { ...(ask ?? { about: 'next', dishes: [] }), also: [{ label: label[0].toUpperCase() + label.slice(1), say }] };
 }
 
 /** "Say **check out** when it is right": what a reply tells the user to type can be a button too, but only for this short list. None of these orders anything. */

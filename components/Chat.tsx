@@ -211,15 +211,25 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
 
   // Saved when a message is sent too, or a refresh right after a yes would bring the Yes button back.
   useEffect(() => { if ((status === 'ready' || status === 'submitted') && messages.length) saveChat(user, messages, updates, sent.current); }, [status, messages, updates, user]);
-  useEffect(() => { if (ask && !busy) { byKey.current = ask.byKey; send(ask.text); onAsked(); } }, [ask, busy, onAsked]); // eslint-disable-line
-  // The end of the chat, or the top of an order that is waiting for a yes: nobody should say yes to a total that is out of sight.
+  useEffect(() => {
+    if (!ask) return;
+    // On a laptop the cart stays open. A second tap on the same button must not send it all again after the answer.
+    const sentLast = messages.findLast((m) => m.role === 'user')?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('');
+    if (busy) { if (sentLast === ask.text) onAsked(); return; }
+    byKey.current = ask.byKey; send(ask.text); onAsked();
+  }, [ask, busy, onAsked]); // eslint-disable-line
+  // The end of the chat, or else an order that is waiting for a yes, from its top or far enough down to show the Yes. Its total stays in sight.
   useEffect(() => {
     if (!messages.length) return; // the live order and its news are at the top there
     const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches || !scrolled.current ? 'auto' : 'smooth';
     scrolled.current = true;
     const card = question?.about === 'order' && [...log.current!.querySelectorAll('.msg.assistant')].at(-1)?.querySelector('.slip');
-    if (card && end.current!.getBoundingClientRect().bottom - card.getBoundingClientRect().top > log.current!.clientHeight - 40) card.scrollIntoView({ block: 'start', behavior });
-    else end.current?.scrollIntoView({ block: 'end', behavior });
+    if (card && end.current!.getBoundingClientRect().bottom - card.getBoundingClientRect().top > log.current!.clientHeight - 40) {
+      const box = log.current!, at = (e: Element) => e.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      const yes = answers.current?.querySelector('.yes');
+      const forYes = yes ? at(yes) + yes.getBoundingClientRect().height + 8 - box.clientHeight : 0;
+      box.scrollTo({ top: Math.max(at(card) - 26, Math.min(forYes, at(card.querySelector('.total')!) - 8)), behavior }); // 26 is the card's scroll margin
+    } else end.current?.scrollIntoView({ block: 'end', behavior });
   }, [messages, updates, status, live.map((o) => o.status).join(), group?.code]); // eslint-disable-line
 
   const told = useRef(news.length);
@@ -352,6 +362,7 @@ export function Chat({ user, onChange, live, onOrder, onNew, news, group, onGrou
           {(question.about === 'list' || question.about === 'next') && question.dishes.map((d) => tap(d.say, d.label))}
           {question.about === 'cart' && <>{tap('Yes, replace it', 'Yes, replace it', true)}{tap('No, keep my cart', 'Keep my cart')}</>}
           {question.about === 'dish' && <>{tap('Yes, that one', 'Yes, that one', true)}{tap('No, show me something else', 'Something else')}</>}
+          {question.also?.map((d) => tap(d.say, d.label))}
         </div>}
         {messages.length > 0 && tracker}
         <div ref={end} />

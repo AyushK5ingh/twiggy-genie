@@ -4,6 +4,7 @@
  * Adding a limit is loose and taking one away is strict. Many ways of saying "I can't have dairy" set the limit.
  * Only a plain statement by the right person lifts it: a question, a "maybe", or somebody else being fine with it never does.
  */
+import { read } from './read';
 import { type Constraints, type Diet, DIETS, normalizeAllergen, normalizeAllergens, SYNONYMS } from './domain';
 
 // ------------------------------------------------------------- whose limit
@@ -364,8 +365,8 @@ const WHOLE_GROUP = /\b(?:(?:whole|entire|full|poor[aie]|pur[aie]) (?:\w+ ){0,2}
 /** "One vegan option for my friend and butter chicken for me." */
 const FOR_THEM = new RegExp(`\\b(vegan|jain|egg[ei]tt?arian)(?:\\s+\\w+){0,2}\\s+for\\s+(?:him|her|them|a friend|(?:my|our)\\s+(?:\\w+\\s+)?${PEOPLE})\\b`, 'g');
 /** About the whole order, so a dish that is in the cart already has to go too. */
-const ALL_VEG = new RegExp(`(?:\\b|(?=100))(?:pure veg|(?:100 ?%|cent percent) veg(?:etarian)?|(?:strictly|only) veg(?:etarian)?|veg(?:etarian)? only|shakahari|(?:sirf|bas) veg(?:etarian)?|veg hi|everything(?: \\w+)? veg(?:etarian)?|all veg)${NOT_BOTH}`);
-const VEG_PLEASE = new RegExp(`\\b(?:pure veg|(?:strictly|only) veg(?:etarian)?|veg(?:etarian)? only|shakahari|(?:something|anything|everything)(?: \\w+)? veg(?:etarian)?|all veg|vegetarian (?:here|food|meals?|lunch|dinner|breakfast|options?|please|diet))${NOT_BOTH}|\\bmeat[- ]?(?:free|less)\\b`);
+const ALL_VEG = new RegExp(`(?<!\\bnot )(?:\\b|(?=100))(?:pure veg|(?:100 ?%|cent percent) veg(?:etarian)?|(?:strictly|only) veg(?:etarian)?|veg(?:etarian)? only|shakahari|(?:sirf|bas) veg(?:etarian)?|veg hi|everything(?: (?!non\\b|not\\b)\\w+)? veg(?:etarian)?|all veg)${NOT_BOTH}`);
+const VEG_PLEASE = new RegExp(`(?<!\\b(?:not|non)[ -])\\b(?:pure veg|(?:strictly|only) veg(?:etarian)?|veg(?:etarian)? only|shakahari|(?:something|anything|everything)(?: (?!non\\b|not\\b)\\w+)? veg(?:etarian)?|all veg|vegetarian (?:here|food|meals?|lunch|dinner|breakfast|options?|please|diet))${NOT_BOTH}|\\bmeat[- ]?(?:free|less)\\b`);
 const LEFT = /\b(?:bailed|cancel+ed|dropped out|(?:not|isn't|isnt|aren't|arent) (?:coming|joining|eating)|can'?t make it|nahi aa (?:ra?h[aei]|payeg[ai])|(?:gone|went|left for) home|(?:eat|eating|ate|eaten) at home|(?:has|have|already) (?:left(?!\s+(?:an?|the|me|us|him|her|them|you|it|this|some|behind|strict|clear|written|instructions?|word|orders?|notes?)\b)|eaten)|already ate)\b/;
 /** The one person with an allergy who is not coming after all. "She" counts only when there is one such person, and no other is named. */
 function whoLeft(message: string, names: string[]) {
@@ -456,7 +457,8 @@ export const askAbout = (allergens: string[]) => `I’m not sure I read that rig
 export const askedAbout = (reply: string) => reply.match(LIMIT_QUESTION)?.[1];
 
 const YES_LEAVE_OUT = (text: string) => /^\W*(?:ye+s+|yep|yeah?|yup|ya|haa?n?|ji|ok(?:ay)?|sure|please|pls|right|correct|bilkul|of course|obviously|definitely|leave|keep|100)\b/i.test(text) && !/\b(?:no need|fine|not needed|zaroorat nahi|unless|but only)\b/i.test(text);
-export const NO_LEAVE_IN = /^\W*(?:no+|nope|nah|nahi|nhi|na|not? (?:needed|required)|(?:it'?s |thats |that's )?(?:fine|ok|okay))\W*$/i;
+/** A clear no to our question. Anything less clear is asked again. */
+export const NO_LEAVE_IN = /^\W*(?:(?:no+|nope|nah|nahi|nhi|na)(?:\W+(?:need|problem|thanks|thank you|i can (?:eat|have) (?:them|it|that)|(?:i'?m|i am) not allergic))?|not? (?:needed|required)|(?:i'?m|i am) not allergic(?: to (?:it|them|that))?|ignore (?:it|that)|(?:don'?t|do not) leave (?:it|them|that) out|(?:it'?s |thats |that's )?(?:fine|ok|okay))\W*$/i;
 
 /** The user's messages. A yes to "should I leave nuts out?" is read as "no nuts". */
 export function heard(history: { role: string; text: string }[]): string[] {
@@ -477,7 +479,8 @@ export function unanswered(history: { role: string; text: string }[]): string[] 
     if (role !== 'user') return;
     if (asked) open = [...new Set([...open, ...asked.split(' and ').map((a) => a.replace(/ /g, '_'))])];
     if (asked && (YES_LEAVE_OUT(text) || NO_LEAVE_IN.test(text))) open = open.filter((a) => !asked.includes(a.replace(/_/g, ' ')));
-    const named = foodsIn(tidy(text)); // "nuts are fine", or an order for a nut dish, is an answer too
+    // "Prawns are fine" is an answer too. Ordering a dish is not: "paneer butter masala" says nothing about milk.
+    const named = read(text).dishes.some((d) => d.act === 'want' || d.act === 'add') ? [] : foodsIn(tidy(text));
     open = open.filter((a) => !named.includes(a));
   });
   return open;
@@ -497,8 +500,30 @@ export function unansweredDiet(history: { role: string; text: string }[]): strin
   return open;
 }
 
+/**
+ * Doubts that no reply has asked about yet, because it had another question to ask. `worth` says which messages a food is asked about for.
+ */
+export function heldBack(history: { role: string; text: string }[], worth: (text: string) => boolean): { allergens: string[]; diet?: string } {
+  const said = heard(history);
+  let allergens: string[] = [], diet: string | undefined, holds: string[] = [], n = 0;
+  for (const { role, text } of history) {
+    if (role !== 'user') continue;
+    const chat = readChat(said.slice(0, ++n)), here = readChat([text]);
+    allergens = allergens.filter((a) => !chat.fine.allergens.includes(a)); // naming the food again is no answer: it was not asked yet
+    if (worth(text)) allergens.push(...chat.unsure);
+    if (chat.unsureDiet) diet = chat.unsureDiet;
+    else if (here.diet || here.fine.meat || ordersA(MEAT_DISH, tidy(text))) diet = undefined;
+    holds = chat.allergens;
+  }
+  const replies = history.filter((m) => m.role === 'assistant').map((m) => m.text);
+  return {
+    allergens: [...new Set(allergens)].filter((a) => !holds.includes(a) && !replies.some((r) => askedAbout(r)?.includes(a.replace(/_/g, ' ')))),
+    diet: diet && !replies.some((r) => askedAboutDiet(r) === diet) ? diet : undefined,
+  };
+}
+
 /** Limits saved with the cart. `theirs` names the people behind an allergy that is not the user's own. */
-export type Saved = Partial<Constraints> & { theirs?: Record<string, string[]>; budget?: number; /** Genie emptied the cart because of these limits, so they outlive it. */ hold?: boolean };
+export type Saved = Partial<Constraints> & { theirs?: Record<string, string[]>; budget?: number; /** The kind of food that was asked for, such as veg. It is no limit: see `foodKind`. */ kind?: string; /** Genie emptied the cart because of these limits, so they outlive it. */ hold?: boolean };
 
 /**
  * The same, in parts:

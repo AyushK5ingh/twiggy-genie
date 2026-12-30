@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asks } from '../lib/asks';
+import { loosenTip, sameBut } from '../lib/basic';
 import { INVITE } from '../lib/consent';
 import { askAbout, askAboutDiet } from '../lib/limits';
 
@@ -50,5 +51,32 @@ describe('buttons under a reply', () => {
       about: 'next', dishes: [{ label: 'Check out', say: 'check out' }, { label: 'Swap for chocolate brownie', say: 'swap it for chocolate brownie' }] });
     expect(about('Say **clear my cart**, or **cancel my last order**.')).toBeUndefined();
     expect(about('One order can only come from one restaurant. Should I replace it with **1 × Pav Bhaji** from **Urban Co 24**?')).toBe('cart');
+  });
+});
+
+describe('the button that loosens one limit', () => {
+  const also = (reply: string) => asks(reply)?.also;
+  it('says what the user agrees to, for all four limits', () => {
+    for (const [limit, to, label, say] of [['price', 456, 'Up to ₹912', 'same, but up to ₹912'], ['time', 41, 'Up to 41 minutes', 'same, but up to 41 minutes'],
+      ['spice', undefined, 'Any spice level', 'same, but with any spice level'], ['cuisine', undefined, 'Any cuisine', 'same, but from any cuisine']] as const) {
+      const tip = loosenTip({ limit, dishes: 3, to }, 2);
+      expect(also(`Nothing fits. ${tip}`)).toEqual([{ label, say }]);
+      const history = [{ role: 'user' as const, text: 'masala dosa' }, { role: 'assistant' as const, text: tip }, { role: 'user' as const, text: say }];
+      expect(sameBut(history)?.wish).toBe('masala dosa');
+    }
+    expect(also(loosenTip({ limit: 'price', dishes: 1, to: 1409 }, 1, true))).toEqual([{ label: 'Up to ₹1,409 each', say: 'same, but up to ₹1,409 each' }]);
+    expect(loosenTip({ limit: 'price', dishes: 1, to: 90 })).toContain('1 dish fits you');
+  });
+
+  it('stands next to a list and next to an offer', () => {
+    const tip = loosenTip({ limit: 'cuisine', dishes: 5 });
+    expect(asks(`I couldn't find it. ${tip}\n\n1. **Dabeli** from **Desi Co 1**, ₹90\n2. **Vada Pav** from **Desi Co 3**, ₹60\n\nWhich one would you like?`)).toMatchObject({ about: 'list', also: [{ say: 'same, but from any cuisine' }] });
+    expect(asks(`${tip} The closest safe option is **Dabeli** from **Desi Co 1** for ₹90. Would you like that instead?`)).toMatchObject({ about: 'dish', also: [{ label: 'Any cuisine' }] });
+    expect(asks(`${tip} What are you in the mood for?`)).toMatchObject({ about: 'next', dishes: [] });
+  });
+
+  it('is never there for an allergy or a diet', () => {
+    expect(loosenTip(undefined)).toBe('');
+    expect(also('I left out dairy. Say **dairy is fine** if that has changed.')).toBeUndefined();
   });
 });

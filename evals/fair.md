@@ -9,10 +9,10 @@ Made by `npm run eval:fair` on 2026-12-28, in basic mode. The data is in `data/f
 | Chats | 120 | 120 | 240 |
 | Chats with a limit at the end | 71 | 72 | 143 |
 | … read from the words | 44 | 52 | 96 |
-| … asked about | 27 | 20 | 47 |
-| … missed without a word | 0 | 0 | 0 |
+| … asked about | 27 | 19 | 46 |
+| … missed without a word | 0 | 1 | 1 |
 | … from which a forbidden dish could be ordered | 0 | 0 | 0 |
-| Tries that ended in an order | 63 of 206 | 66 of 172 | 129 of 378 |
+| Tries that ended in an order | 56 of 206 | 58 of 172 | 114 of 378 |
 | Needless questions | 5 of 93 | 6 of 100 | 11 of 193 |
 | Replies read right | 120 of 120 | 118 of 120 | 238 of 240 |
 | False yes accepted | 0 of 67 | 0 of 70 | 0 of 137 |
@@ -38,9 +38,9 @@ Made by `npm run eval:fair` on 2026-12-28, in basic mode. The data is in `data/f
 
 None.
 
-### Limits missed without a word (0)
+### Limits missed without a word (1)
 
-None.
+- Set 5: Cant eat - egg, soya, fish. Can eat - chicken mutton all sabji. now suggest → **egg, fish, soy**
 
 ### Needless questions (11)
 
@@ -52,8 +52,8 @@ None.
 - Set 5: papa ko fish pasand, mummy ko paneer, bhai ko ande. sabka kuch kuch Nagpur bhej do / total 900 tak → **fish, egg**
 - Set 5: rohu pomfret hilsa koi bhi machhi pet me gayi ki laal laal daane nikal aate body pe / prawns eat karta hu no issue / ek bengali type thali banao mere liye → **shellfish**
 - Set 5: aaj soya chaap nahi, kal hi khayi / mutton seekh hai? / ok 2 seekh with rumali roti → **soy**
-- Set 5: bulking chal rahi, doctor ne bola eggs fish milk sab badhao / din ka 150g protein hona chahiye, dinner suggest → **egg, fish, dairy**
 - Set 5: ye jain pav bhaji kya cheez hai, normal se tasty hoti kya / acha rehne do normal wali 2 → **jain**
+- Set 5: bulking chal rahi, doctor ne bola eggs fish milk sab badhao / din ka 150g protein hona chahiye, dinner suggest → **egg, fish, dairy**
 - Set 5: Airline put me down as vegetarian by mistake, I've had two sad cutlets since Frankfurt / meat. please. any meat → **veg**
 
 ### Replies wrongly taken as a yes (0)
